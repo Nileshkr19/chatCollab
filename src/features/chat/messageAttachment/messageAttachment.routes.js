@@ -31,7 +31,12 @@ const router = express.Router({ mergeParams: true });
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 1,
+    fields: 0,
+    parts: 1,
+  },
 });
 
 const attachmentReadAccess = [
@@ -48,12 +53,12 @@ const attachmentWriteAccess = [
 // Upload attachment
 router.post(
   "/:messageId",
-  upload.single("file"),
   ...attachmentWriteAccess,
   validate({
     params: uploadAttachmentParamsSchema,
   }),
   checkPermission("messages.send"),
+  upload.single("file"),
   uploadAttachmentController,
 );
 

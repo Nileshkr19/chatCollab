@@ -6,16 +6,10 @@ import logger from "@utils/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { getUsersWithAvatarsByIds } from "../../auth/user-access.service.js";
 import path from "path";
-
-const determineFileType = (mimeType) => {
-  if (mimeType.startsWith("image/")) return "IMAGE";
-  if (mimeType.startsWith("video/")) return "VIDEO";
-  if (mimeType.startsWith("audio/")) return "AUDIO";
-  if (mimeType.startsWith("application") || mimeType.startsWith("text")) {
-    return "DOCUMENT";
-  }
-  return "OTHER";
-};
+import {
+  validateAttachmentFile,
+  sanitizeAttachmentFilename,
+} from "./messageAttachment.security.js";
 
 const generateStorageKey = (workspaceId, channelId, originalName) => {
   const ext = path.extname(originalName);
@@ -68,12 +62,7 @@ const validateMessageAccess = async (
     channelQuery.isArchived = false;
   }
 
-  const channel = await Channel.findOne({
-    _id: channelId,
-    workspaceId,
-    isRemoved: false,
-    isArchived: false,
-  }).select("_id");
+  const channel = await Channel.findOne(channelQuery).select("_id");
 
   if (!channel) {
     const error = new Error("Channel not found or unavailable");
@@ -105,23 +94,37 @@ export const uploadAttachmentService = async (
 ) => {
   await validateMessageAccess(messageId, channelId, workspaceId);
 
-  const key = generateStorageKey(workspaceId, channelId, file.originalname);
-  const fileType = determineFileType(file.mimetype);
+  const validatedFile = await validateAttachmentFile(file);
 
-  await storageProvider.upload(key, file.buffer, file.mimetype);
+  const safeFilename = sanitizeAttachmentFilename(
+    file.originalname,
+    validatedFile.extension,
+  );
+
+  const safeFile = {
+    ...file,
+    originalname: safeFilename,
+    mimetype: validatedFile.mimeType,
+  };
+
+  const key = generateStorageKey(workspaceId, channelId, safeFile.originalname);
+
+  const fileType = validatedFile.fileType;
 
   let attachment;
 
   try {
+    await storageProvider.upload(key, safeFile.buffer, safeFile.mimetype);
+
     attachment = await MessageAttachment.create({
       messageId,
       channelId,
       workspaceId,
       uploadedBy,
       url: storageProvider.getPublicUrl(key),
-      name: file.originalname,
-      size: file.size,
-      mimeType: file.mimetype,
+      name: safeFile.originalname,
+      size: safeFile.size,
+      mimeType: safeFile.mimetype,
       key,
       fileType,
     });
@@ -140,10 +143,18 @@ export const uploadAttachmentService = async (
     }
   } catch (error) {
     if (attachment) {
-      await MessageAttachment.findByIdAndDelete(attachment._id);
+      try {
+        await MessageAttachment.findByIdAndDelete(attachment._id);
+      } catch (cleanUpError) {
+        logger.error("Failed to clean up attachment record:", cleanupError);
+      }
     }
 
-    await storageProvider.delete(key);
+    try {
+      await storageProvider.delete(key);
+    } catch (cleanupError) {
+      logger.error("Failed to clean up uploaded file:", cleanupError);
+    }
     throw error;
   }
 
