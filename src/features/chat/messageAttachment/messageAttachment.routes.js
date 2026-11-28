@@ -1,6 +1,7 @@
 import express from "express";
 import multer from "multer";
 import validate from "@middleware/validate.middleware.js";
+
 import {
   uploadAttachmentController,
   getMessageAttachmentsController,
@@ -8,6 +9,7 @@ import {
   deleteAttachmentController,
   deleteMessageAttachmentsController,
 } from "./messageAttachment.controller.js";
+
 import {
   uploadAttachmentParamsSchema,
   messageAttachmentParamsSchema,
@@ -26,6 +28,7 @@ import {
 import { checkPermission } from "@common/permission/permission.middleware.js";
 
 const router = express.Router({ mergeParams: true });
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -42,17 +45,19 @@ const attachmentWriteAccess = [
   checkChannelNotArchived,
 ];
 
+// Upload attachment
 router.post(
   "/:messageId",
   upload.single("file"),
   ...attachmentWriteAccess,
-  checkPermission("message.send"),
   validate({
     params: uploadAttachmentParamsSchema,
   }),
+  checkPermission("messages.send"),
   uploadAttachmentController,
 );
 
+// Get attachments belonging to a message
 router.get(
   "/message/:messageId",
   ...attachmentReadAccess,
@@ -62,6 +67,7 @@ router.get(
   getMessageAttachmentsController,
 );
 
+// Get all attachments belonging to a channel
 router.get(
   "/",
   ...attachmentReadAccess,
@@ -72,23 +78,25 @@ router.get(
   getChannelAttachmentsController,
 );
 
+// Delete one attachment
 router.delete(
   "/:attachmentId",
   ...attachmentWriteAccess,
-  checkPermission(["attachments.deleteOwn", "attachments.deleteAll"]),
   validate({
     params: attachmentParamsSchema,
   }),
+  checkPermission(["attachments.deleteOwn", "attachments.deleteAll"]),
   deleteAttachmentController,
 );
 
+// Delete attachments belonging to a message
 router.delete(
   "/message/:messageId",
   ...attachmentWriteAccess,
-  checkPermission(["attachments.deleteOwn", "attachments.deleteAll"]),
   validate({
     params: messageAttachmentParamsSchema,
   }),
+  checkPermission(["attachments.deleteOwn", "attachments.deleteAll"]),
   deleteMessageAttachmentsController,
 );
 

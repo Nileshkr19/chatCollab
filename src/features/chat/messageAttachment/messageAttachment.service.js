@@ -1,6 +1,7 @@
 import { storageProvider } from "@config/storage.js";
 import MessageAttachment from "./messageAttachment.models.js";
 import Message from "../message/message.models.js";
+import Channel from "../channel/channel.models.js";
 import logger from "@utils/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { getUsersWithAvatarsByIds } from "../../auth/user-access.service.js";
@@ -10,8 +11,9 @@ const determineFileType = (mimeType) => {
   if (mimeType.startsWith("image/")) return "IMAGE";
   if (mimeType.startsWith("video/")) return "VIDEO";
   if (mimeType.startsWith("audio/")) return "AUDIO";
-  if (mimeType.startsWith("application") || mimeType.startsWith("text"))
+  if (mimeType.startsWith("application") || mimeType.startsWith("text")) {
     return "DOCUMENT";
+  }
   return "OTHER";
 };
 
@@ -20,10 +22,63 @@ const generateStorageKey = (workspaceId, channelId, originalName) => {
   const safeName = path
     .basename(originalName, ext)
     .replace(/[^a-zA-Z0-9-_]/g, "_")
-    .slice(0, 50) // Limit to 50 chars
+    .slice(0, 50)
     .toLowerCase();
 
   return `${workspaceId}/${channelId}/${uuidv4()}-${safeName}${ext}`;
+};
+
+const decrementMessageAttachmentCount = async (messageId, count) => {
+  if (count <= 0) return;
+
+  await Message.updateOne({ _id: messageId }, [
+    {
+      $set: {
+        attachmentCount: {
+          $max: [
+            0,
+            {
+              $subtract: [{ $ifNull: ["$attachmentCount", 0] }, count],
+            },
+          ],
+        },
+      },
+    },
+    {
+      $set: {
+        hasAttachments: { $gt: ["$attachmentCount", 0] },
+      },
+    },
+  ]);
+};
+
+const validateMessageAccess = async (messageId, channelId, workspaceId) => {
+  const channel = await Channel.findOne({
+    _id: channelId,
+    workspaceId,
+    isRemoved: false,
+    isArchived: false,
+  }).select("_id");
+
+  if (!channel) {
+    const error = new Error("Channel not found or unavailable");
+    error.status = 404;
+    throw error;
+  }
+
+  const message = await Message.findOne({
+    _id: messageId,
+    channelId,
+    isDeleted: false,
+  }).select("_id");
+
+  if (!message) {
+    const error = new Error("Message not found in this channel");
+    error.status = 404;
+    throw error;
+  }
+
+  return message;
 };
 
 export const uploadAttachmentService = async (
@@ -33,43 +88,70 @@ export const uploadAttachmentService = async (
   workspaceId,
   uploadedBy,
 ) => {
+  await validateMessageAccess(messageId, channelId, workspaceId);
+
   const key = generateStorageKey(workspaceId, channelId, file.originalname);
   const fileType = determineFileType(file.mimetype);
 
-  const [uploadResult] = await Promise.all([
-    storageProvider.upload(key, file.buffer, file.mimetype),
-    Message.findByIdAndUpdate(messageId, {
-      $inc: { attachmentCount: 1 },
-      $set: { hasAttachments: true },
-    }),
-  ]);
+  await storageProvider.upload(key, file.buffer, file.mimetype);
 
-  const publicUrl = storageProvider.getPublicUrl(key);
+  let attachment;
 
-  const attachment = await MessageAttachment.create({
-    messageId,
-    channelId,
-    workspaceId,
-    uploadedBy,
-    url: publicUrl,
-    name: file.originalname,
-    size: file.size,
-    mimeType: file.mimetype,
-    key,
-    fileType,
-  });
+  try {
+    attachment = await MessageAttachment.create({
+      messageId,
+      channelId,
+      workspaceId,
+      uploadedBy,
+      url: storageProvider.getPublicUrl(key),
+      name: file.originalname,
+      size: file.size,
+      mimeType: file.mimetype,
+      key,
+      fileType,
+    });
+
+    const updatedMessage = await Message.findOneAndUpdate(
+      { _id: messageId, channelId, isDeleted: false },
+      {
+        $inc: { attachmentCount: 1 },
+        $set: { hasAttachments: true },
+      },
+      { new: true },
+    );
+
+    if (!updatedMessage) {
+      throw new Error("Message is no longer available");
+    }
+  } catch (error) {
+    if (attachment) {
+      await MessageAttachment.findByIdAndDelete(attachment._id);
+    }
+
+    await storageProvider.delete(key);
+    throw error;
+  }
+
   logger.info(`Attachment uploaded: ${key} for message ${messageId}`);
   return attachment;
 };
 
-export const getMessageAttachmentsService = async (messageId) => {
-  const attachments = await MessageAttachment.find({
+export const getMessageAttachmentsService = async (
+  messageId,
+  channelId,
+  workspaceId,
+) => {
+  await validateMessageAccess(messageId, channelId, workspaceId);
+
+  return MessageAttachment.find({
     messageId,
+    channelId,
+    workspaceId,
     isDeleted: false,
   })
     .select("url name size mimeType fileType createdAt uploadedBy")
-    .sort({ createdAt: 1 });
-  return attachments;
+    .sort({ createdAt: 1 })
+    .lean();
 };
 
 export const getChannelAttachmentsService = async (
@@ -80,12 +162,9 @@ export const getChannelAttachmentsService = async (
     channelId,
     isDeleted: false,
   };
-  if (fileType) {
-    query.fileType = fileType;
-  }
-  if (cursor) {
-    query._id = { $lt: cursor };
-  }
+
+  if (fileType) query.fileType = fileType;
+  if (cursor) query._id = { $lt: cursor };
 
   const attachments = await MessageAttachment.find(query)
     .select("url name size mimeType fileType createdAt uploadedBy")
@@ -96,18 +175,20 @@ export const getChannelAttachmentsService = async (
   const hasMore = attachments.length > limit;
   const result = hasMore ? attachments.slice(0, limit) : attachments;
 
-  const uploaderId = [...new Set(result.map((att) => att.uploadedBy))];
+  const uploaderIds = [
+    ...new Set(result.map((attachment) => attachment.uploadedBy)),
+  ];
 
-  const uploaders = await getUsersWithAvatarsByIds(uploaderId);
+  const uploaders = await getUsersWithAvatarsByIds(uploaderIds);
 
   const uploaderMap = uploaders.reduce((acc, user) => {
     acc[user.id] = user;
     return acc;
   }, {});
 
-  const attachmentsWithUploader = result.map((att) => ({
-    ...att,
-    uploader: uploaderMap[att.uploadedBy] || null,
+  const attachmentsWithUploader = result.map((attachment) => ({
+    ...attachment,
+    uploader: uploaderMap[attachment.uploadedBy] || null,
   }));
 
   return {
@@ -117,52 +198,122 @@ export const getChannelAttachmentsService = async (
   };
 };
 
-export const deleteAttachmentService = async (attachmentId, deletedBy) => {
-  const attachment = await MessageAttachment.findById(attachmentId);
-  if (!attachment || attachment.isDeleted) {
-    const err = new Error("Attachment not found or already deleted");
-    err.status = 404;
-    throw err;
+export const deleteAttachmentService = async (
+  attachmentId,
+  deletedBy,
+  channelId,
+  workspaceId,
+  canDeleteAll = false,
+) => {
+  const attachment = await MessageAttachment.findOne({
+    _id: attachmentId,
+    channelId,
+    workspaceId,
+    isDeleted: false,
+  });
+
+  if (!attachment) {
+    const error = new Error("Attachment not found");
+    error.status = 404;
+    throw error;
   }
 
-  await Promise.all([
-    stroageProvider.delete(attachment.key),
-    MessageAttachment.findByIdAndUpdate(attachmentId, {
-      isDeleted: true,
-      deletedBy,
-    }),
-    Message.findByIdAndUpdate(attachment.messageId, {
-      $inc: { attachmentCount: -1 },
-      $set: { hasAttachments: attachment.attachmentCount > 1 },
-    }),
-  ]);
+  if (!canDeleteAll && String(attachment.uploadedBy) !== String(deletedBy)) {
+    const error = new Error("You can only delete your own attachments");
+    error.status = 403;
+    throw error;
+  }
+
+  await storageProvider.delete(attachment.key);
+
+  const deletedAttachment = await MessageAttachment.findOneAndUpdate(
+    { _id: attachmentId, isDeleted: false },
+    {
+      $set: {
+        isDeleted: true,
+        deletedBy,
+      },
+    },
+    { new: true },
+  );
+
+  if (!deletedAttachment) {
+    const error = new Error("Attachment was already deleted");
+    error.status = 404;
+    throw error;
+  }
+
+  await decrementMessageAttachmentCount(attachment.messageId, 1);
 
   logger.info(`Attachment deleted: ${attachment.key} by user ${deletedBy}`);
-  return { success: true, message: "Attachment deleted successfully" };
+
+  return {
+    success: true,
+    message: "Attachment deleted successfully",
+  };
 };
 
-export const deleteMessageAttachmentsService = async (messageId, deletedBy) => {
-  const attachments = await MessageAttachment.find({
+export const deleteMessageAttachmentsService = async (
+  messageId,
+  deletedBy,
+  channelId,
+  workspaceId,
+  canDeleteAll = false,
+) => {
+  await validateMessageAccess(messageId, channelId, workspaceId);
+
+  const query = {
     messageId,
+    channelId,
+    workspaceId,
     isDeleted: false,
-  })
-    .select("_id key")
-    .lean();
-  if (attachments.length === 0) {
-    return { success: true, message: "No attachments to delete" };
+  };
+
+  // Without deleteAll permission, delete only the current user's uploads.
+  if (!canDeleteAll) {
+    query.uploadedBy = deletedBy;
   }
 
-  const keys = attachments.map((att) => att.key);
+  const attachments = await MessageAttachment.find(query)
+    .select("_id key")
+    .lean();
 
-  await Promise.all([
-    stroageProvider.deleteMany(keys),
-    MessageAttachment.updateMany(
-      { messageId, isDeleted: false },
-      { isDeleted: true, deletedBy },
-    ),
-  ]);
-  logger.info(
-    `All attachments deleted for message ${messageId} by user ${deletedBy}`,
+  if (attachments.length === 0) {
+    return {
+      success: true,
+      message: "No attachments to delete",
+    };
+  }
+
+  const attachmentIds = attachments.map((attachment) => attachment._id);
+  const keys = attachments.map((attachment) => attachment.key);
+
+  await storageProvider.deleteMany(keys);
+
+  const result = await MessageAttachment.updateMany(
+    {
+      _id: { $in: attachmentIds },
+      isDeleted: false,
+    },
+    {
+      $set: {
+        isDeleted: true,
+        deletedBy,
+      },
+    },
   );
-  return { success: true, message: "All attachments deleted successfully" };
+
+  const deletedCount = result.modifiedCount;
+
+  await decrementMessageAttachmentCount(messageId, deletedCount);
+
+  logger.info(
+    `${deletedCount} attachments deleted for message ${messageId} by user ${deletedBy}`,
+  );
+
+  return {
+    success: true,
+    message: "Message attachments deleted successfully",
+    deletedCount,
+  };
 };
