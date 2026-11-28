@@ -52,7 +52,22 @@ const decrementMessageAttachmentCount = async (messageId, count) => {
   ]);
 };
 
-const validateMessageAccess = async (messageId, channelId, workspaceId) => {
+const validateMessageAccess = async (
+  messageId,
+  channelId,
+  workspaceId,
+  allowArchived = false,
+) => {
+  const channelQuery = {
+    _id: channelId,
+    workspaceId,
+    isRemoved: false,
+  };
+
+  if (!allowArchived) {
+    channelQuery.isArchived = false;
+  }
+
   const channel = await Channel.findOne({
     _id: channelId,
     workspaceId,
@@ -141,7 +156,7 @@ export const getMessageAttachmentsService = async (
   channelId,
   workspaceId,
 ) => {
-  await validateMessageAccess(messageId, channelId, workspaceId);
+  await validateMessageAccess(messageId, channelId, workspaceId, true);
 
   return MessageAttachment.find({
     messageId,
@@ -224,10 +239,13 @@ export const deleteAttachmentService = async (
     throw error;
   }
 
-  await storageProvider.delete(attachment.key);
-
   const deletedAttachment = await MessageAttachment.findOneAndUpdate(
-    { _id: attachmentId, isDeleted: false },
+    {
+      _id: attachmentId,
+      channelId,
+      workspaceId,
+      isDeleted: false,
+    },
     {
       $set: {
         isDeleted: true,
@@ -244,6 +262,14 @@ export const deleteAttachmentService = async (
   }
 
   await decrementMessageAttachmentCount(attachment.messageId, 1);
+
+  try {
+    await storageProvider.delete(deletedAttachment.key);
+  } catch (error) {
+    logger.error(
+      `Storage cleanup failed for ${deletedAttachment.key}: ${error.message}`,
+    );
+  }
 
   logger.info(`Attachment deleted: ${attachment.key} by user ${deletedBy}`);
 
@@ -288,8 +314,6 @@ export const deleteMessageAttachmentsService = async (
   const attachmentIds = attachments.map((attachment) => attachment._id);
   const keys = attachments.map((attachment) => attachment.key);
 
-  await storageProvider.deleteMany(keys);
-
   const result = await MessageAttachment.updateMany(
     {
       _id: { $in: attachmentIds },
@@ -306,6 +330,16 @@ export const deleteMessageAttachmentsService = async (
   const deletedCount = result.modifiedCount;
 
   await decrementMessageAttachmentCount(messageId, deletedCount);
+
+  try {
+    if (deletedCount > 0) {
+      await storageProvider.deleteMany(keys);
+    }
+  } catch (error) {
+    logger.error(
+      `Bulk storage cleanup failed for message ${messageId}: ${error.message}`,
+    );
+  }
 
   logger.info(
     `${deletedCount} attachments deleted for message ${messageId} by user ${deletedBy}`,
