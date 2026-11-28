@@ -59,6 +59,7 @@ router.get("/:workspaceId/members", isMember, getWorkspaceMembers);
 router.post(
   "/:workspaceId/members/invite",
   isMember,
+  authorizeWorkspacePermission("members.invite"),
   authorizeManagerInvite,
   validate(inviteMemberSchema),
   inviteMember,

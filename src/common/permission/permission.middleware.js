@@ -48,7 +48,9 @@ export const checkPermission = (permissionPath, options = {}) => {
     : [permissionPath];
 
   return asyncHandler(async (req, res, next) => {
-    const channelRole = req.channelMembership?.role;
+    const channelRole =
+      req.channelMembership?.role ??
+      (req.membership?.role === "MANAGER" ? "MANAGER" : null);
     const isWorkspaceOwner = req.membership?.role === "OWNER";
 
     const workspaceId = req.params.workspaceId || req.body.workspaceId;

@@ -17,10 +17,10 @@ export const createChannelInvitationController = asyncHandler(
     const invitedBy = req.user.userId;
 
     const invitation = await createChannelInvitation(
-      workspaceId,
       channelId,
-      invitedUserId,
+      workspaceId,
       invitedBy,
+      invitedUserId,
     );
 
     logger.info(

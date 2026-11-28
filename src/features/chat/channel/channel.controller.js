@@ -54,8 +54,14 @@ export const getChannelController = asyncHandler(async (req, res) => {
 
 export const getWorkspaceChannelsController = asyncHandler(async (req, res) => {
   const workspaceId = req.params.workspaceId;
+  const userId = req.user.userId;
+  const workspaceRole = req.membership.role;
 
-  const channels = await getWorkspaceChannelsService(workspaceId);
+  const channels = await getWorkspaceChannelsService(
+    workspaceId,
+    userId,
+    workspaceRole,
+  );
   if (!channels) {
     throw new apiError(404, "Channels not found");
   }

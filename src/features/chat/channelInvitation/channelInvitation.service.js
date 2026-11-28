@@ -92,6 +92,19 @@ export const acceptChannelInvitation = async (invitationId, userId) => {
     throw error;
   }
 
+  const workspaceMembership = await getActiveWorkspaceMembership(
+    invitation.workspaceId,
+    userId,
+  );
+
+  if (!workspaceMembership) {
+    const error = new Error(
+      "You are no longer an active member of this workspace",
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
   const session = await ChannelMember.startSession();
   session.startTransaction();
   try {

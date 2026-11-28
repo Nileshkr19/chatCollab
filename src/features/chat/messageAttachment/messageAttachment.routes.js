@@ -16,15 +16,37 @@ import {
   channelAttachmentsQuerySchema,
 } from "./messageAttachment.validation.js";
 
+import {
+  checkWorkspaceMembership,
+  checkChannelMembership,
+  checkChannelNotRemoved,
+  checkChannelNotArchived,
+} from "../chat.middleware.js";
+
+import { checkPermission } from "@common/permission/permission.middleware.js";
+
 const router = express.Router({ mergeParams: true });
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+const attachmentReadAccess = [
+  checkWorkspaceMembership,
+  checkChannelMembership,
+  checkChannelNotRemoved,
+];
+
+const attachmentWriteAccess = [
+  ...attachmentReadAccess,
+  checkChannelNotArchived,
+];
+
 router.post(
   "/:messageId",
   upload.single("file"),
+  ...attachmentWriteAccess,
+  checkPermission("message.send"),
   validate({
     params: uploadAttachmentParamsSchema,
   }),
@@ -33,6 +55,7 @@ router.post(
 
 router.get(
   "/message/:messageId",
+  ...attachmentReadAccess,
   validate({
     params: messageAttachmentParamsSchema,
   }),
@@ -41,6 +64,7 @@ router.get(
 
 router.get(
   "/",
+  ...attachmentReadAccess,
   validate({
     params: channelAttachmentParamsSchema,
     query: channelAttachmentsQuerySchema,
@@ -50,6 +74,8 @@ router.get(
 
 router.delete(
   "/:attachmentId",
+  ...attachmentWriteAccess,
+  checkPermission(["attachments.deleteOwn", "attachments.deleteAll"]),
   validate({
     params: attachmentParamsSchema,
   }),
@@ -58,6 +84,8 @@ router.delete(
 
 router.delete(
   "/message/:messageId",
+  ...attachmentWriteAccess,
+  checkPermission(["attachments.deleteOwn", "attachments.deleteAll"]),
   validate({
     params: messageAttachmentParamsSchema,
   }),

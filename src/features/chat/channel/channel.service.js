@@ -112,24 +112,54 @@ export const getChannelService = async (channelId) => {
   }
 };
 
-export const getWorkspaceChannelsService = async (workspaceId) => {
+export const getWorkspaceChannelsService = async (
+  workspaceId,
+  userId,
+  workspaceRole,
+) => {
   try {
-    const channels = await Channel.find({
+    const baseFilter = {
       workspaceId,
       isArchived: false,
-    })
+      isRemoved: false,
+    };
+
+    let filter = baseFilter;
+
+    if (workspaceRole !== "OWNER") {
+      const memberships = await ChannelMember.find({
+        userId,
+        isRemoved: false,
+      })
+        .select("channelId")
+        .lean();
+
+      const memberChannelIds = memberships.map(
+        (membership) => membership.channelId,
+      );
+
+      filter = {
+        ...baseFilter,
+        $or: [{ isPrivate: false }, { _id: { $in: memberChannelIds } }],
+      };
+    }
+
+    const channels = await Channel.find(filter)
       .select(
         "name description topic type isPrivate createdBy memberCount lastMessage",
       )
       .lean();
 
     logger.info(`Workspace channels for ${workspaceId} fetched`);
+
     return channels;
   } catch (error) {
     logger.error("Error fetching workspace channels", error);
+
     const err = error.status
       ? error
       : new Error("Failed to fetch workspace channels");
+
     err.status = err.status || 500;
     throw err;
   }

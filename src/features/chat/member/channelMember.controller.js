@@ -140,12 +140,11 @@ export const transferChannelOwnershipController = asyncHandler(
 
 export const leaveChannelController = asyncHandler(async (req, res) => {
   const channelId = req.params.channelId;
-  const channelMemberId = req.params.channelMemberId;
   const userId = req.user.userId;
 
   const leftChannel = await leaveChannelService(
     channelId,
-    channelMemberId,
+   req.channelMembership,
     userId,
   );
 

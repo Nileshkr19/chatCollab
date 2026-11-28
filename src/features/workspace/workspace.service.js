@@ -389,10 +389,6 @@ export const updateMemberRoleService = async (
     throw new apiError(404, "Workspace not found");
   }
 
-  if (workspace.owner_id !== requestingUserId) {
-    throw new apiError(403, "Only workspace owner can update member roles");
-  }
-
   if (targetUserId === requestingUserId) {
     throw new apiError(400, "You cannot change your own role");
   }
@@ -458,7 +454,6 @@ export const removeMemberService = async (
   if (!workspace) {
     throw new apiError(404, "Workspace not found");
   }
-
 
   if (targetUserId === requestingUserId) {
     throw new apiError(
