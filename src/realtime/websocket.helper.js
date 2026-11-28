@@ -1,19 +1,48 @@
 import Channel from "@features/chat/channel/channel.models.js";
 import ChannelMember from "@features/chat/member/channelMember.models.js";
+import { getActiveWorkspaceMembership } from "@features/workspace/workspace-access.service.js";
 
 export const canAccessChannel = async (userId, channelId) => {
-  const [channel, membership] = await Promise.all([
-    Channel.findOne({
-      _id: channelId,
-      isRemoved: false,
-      isArchived: false,
-    }).select("_id"),
-    ChannelMember.exists({
-      channelId,
-      userId,
-      isRemoved: false,
-    }),
-  ]);
+  const channel = await Channel.findOne({
+    _id: channelId,
+    isRemoved: false,
+    isArchived: false,
+  })
+    .select("_id workspaceId isPrivate")
+    .lean();
 
-  return Boolean(channel && membership);
+  if (!channel) {
+    return false;
+  }
+
+  const workspaceMembership = await getActiveWorkspaceMembership(
+    channel.workspaceId,
+    userId,
+  );
+
+  if (!workspaceMembership) {
+    return false;
+  }
+
+  if (workspaceMembership.role === "OWNER") {
+    return true;
+  }
+
+  const channelMembership = await ChannelMember.exists({
+    channelId,
+    userId,
+    isRemoved: false,
+  });
+
+  if (channelMembership) {
+    return true;
+  }
+
+  // Private channels always require explicit channel membership.
+  if (channel.isPrivate) {
+    return false;
+  }
+
+  // Workspace managers can access public channels.
+  return workspaceMembership.role === "MANAGER";
 };
