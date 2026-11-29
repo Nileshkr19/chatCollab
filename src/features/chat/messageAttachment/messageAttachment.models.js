@@ -76,4 +76,13 @@ const MessageAttachment = mongoose.model(
   messageAttachmentSchema,
 );
 
+messageAttachmentSchema.index(
+  { channelId: 1, createdAt: -1, _id: -1 },
+  {
+    partialFilterExpression: {
+      isDeleted: false,
+    },
+  },
+);
+
 export default MessageAttachment;

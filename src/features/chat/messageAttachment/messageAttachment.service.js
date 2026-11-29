@@ -194,7 +194,7 @@ export const getChannelAttachmentsService = async (
 
   const attachments = await MessageAttachment.find(query)
     .select("url name size mimeType fileType createdAt uploadedBy")
-    .sort({ createdAt: -1 })
+    .sort({ _id: -1 })
     .limit(limit + 1)
     .lean();
 
@@ -319,31 +319,39 @@ export const deleteMessageAttachmentsService = async (
     return {
       success: true,
       message: "No attachments to delete",
+      deletedCount: 0,
     };
   }
 
-  const attachmentIds = attachments.map((attachment) => attachment._id);
-  const keys = attachments.map((attachment) => attachment.key);
-
-  const result = await MessageAttachment.updateMany(
-    {
-      _id: { $in: attachmentIds },
-      isDeleted: false,
-    },
-    {
-      $set: {
-        isDeleted: true,
-        deletedBy,
-      },
-    },
+  const deleteAttachments = await promise.all(
+    attachments.map((attachment) => {
+      MessageAttachment.findOneAndUpdate(
+        {
+          _id: attachment._id,
+          channelId,
+          workspaceId,
+          isDeleted: false,
+          ...(!canDeleteAll ? { uploadedBy: deleteMany } : {}),
+        },
+        {
+          $set: {
+            isDeleted: true,
+            deletedBy,
+          },
+        },
+        { new: true },
+      ).select("_id key");
+    }),
   );
 
-  const deletedCount = result.modifiedCount;
+  const successfullyDeleted = deleteAttachments.filter(Boolean);
+  const keys = attachments.map((attachment) => attachment.key);
+  const deletedCount = successfullyDeleted.length;
 
   await decrementMessageAttachmentCount(messageId, deletedCount);
 
   try {
-    if (deletedCount > 0) {
+    if (keys.length > 0) {
       await storageProvider.deleteMany(keys);
     }
   } catch (error) {
