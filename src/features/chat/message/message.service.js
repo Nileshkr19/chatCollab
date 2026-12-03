@@ -577,7 +577,14 @@ export const bulkDeleteMessagesService = async (
             .lean()
         : [];
 
-      const affectedMessages = [...messages, ...replies];
+      const affectedMessages = [
+        ...new Map(
+          [...messages, ...replies].map((message) => [
+            String(message._id),
+            message,
+          ]),
+        ).values(),
+      ];
 
       assertCanDeleteMessages(
         affectedMessages,
