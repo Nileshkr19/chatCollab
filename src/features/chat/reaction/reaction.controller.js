@@ -10,10 +10,10 @@ import {
 
 export const addReactionController = asyncHandler(async (req, res) => {
   const { emoji } = req.body;
-  const { messageId } = req.params;
+  const { channelId, messageId } = req.params;
   const userId = req.user.userId;
 
-  const reaction = await addReactionService(messageId, userId, emoji);
+  const reaction = await addReactionService(channelId, messageId, userId, emoji);
 
   return res
     .status(201)
@@ -46,9 +46,9 @@ export const removeAllReactionsController = asyncHandler(async (req, res) => {
 
 export const getReactionsForMessageController = asyncHandler(
   async (req, res) => {
-    const { messageId } = req.params;
+    const { channelId, messageId } = req.params;
 
-    const reactions = await getReactionsForMessageService(messageId);
+    const reactions = await getReactionsForMessageService(channelId, messageId);
 
     return res
       .status(200)
@@ -57,9 +57,9 @@ export const getReactionsForMessageController = asyncHandler(
 );
 
 export const getReactionsByEmojiController = asyncHandler(async (req, res) => {
-  const { messageId, emoji } = req.params;
+  const { channelId, messageId, emoji } = req.params;
 
-  const users = await getReactionsByEmojiService(messageId, emoji);
+  const users = await getReactionsByEmojiService(channelId, messageId, emoji);
 
   return res
     .status(200)

@@ -101,7 +101,7 @@ router.post(
     params: channelMessageParamsSchema,
     body: createReplySchema,
   }),
-  checkPermission("messages.send"),
+  checkPermission("threads.reply"),
   createReplyController,
 );
 

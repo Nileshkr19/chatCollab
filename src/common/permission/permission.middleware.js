@@ -131,32 +131,34 @@ export const checkPermission = (permissionPath, options = {}) => {
       (path) => getNestedPermission(permissions, path) === true,
     );
 
-    if (!hasPermission) {
-      throw new apiError(403, "Access denied: Insufficient permissions");
-    }
-
     // Check resource ownership when required
     if (options.ownershipKey && options.getOwnerId) {
-      const ownerId = await options.getOwnerId(req);
+      const canManageAll =
+        getNestedPermission(permissions, options.ownershipKey) === true;
 
-      if (ownerId == null) {
-        throw new apiError(404, "Resource not found");
+      // The all-permission bypasses the ownership check.
+      if (!canManageAll) {
+        if (!hasPermission) {
+          throw new apiError(403, "Access denied: Insufficient permissions");
+        }
+
+        const ownerId = await options.getOwnerId(req);
+
+        if (ownerId == null) {
+          throw new apiError(404, "Resource not found");
+        }
+
+        const isResourceOwner = String(userId) === String(ownerId);
+
+        if (!isResourceOwner) {
+          throw new apiError(
+            403,
+            "You can only perform this action on your own resources",
+          );
+        }
       }
-
-      const isResourceOwner =
-        ownerId != null && String(userId) === String(ownerId);
-
-      const canManageAll = getNestedPermission(
-        permissions,
-        options.ownershipKey,
-      );
-
-      if (!isResourceOwner && canManageAll !== true) {
-        throw new apiError(
-          403,
-          "You can only perform this action on your own resources",
-        );
-      }
+    } else if (!hasPermission) {
+      throw new apiError(403, "Access denied: Insufficient permissions");
     }
 
     // Make permissions available to controllers

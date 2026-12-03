@@ -4,7 +4,12 @@ import Message from "../message/message.models.js";
 import logger from "@utils/logger";
 import { getUsersByIds } from "../../auth/user-access.service.js";
 
-export const addReactionService = async (messageId, userId, emoji) => {
+export const addReactionService = async (
+  channelId,
+  messageId,
+  userId,
+  emoji,
+) => {
   const users = await getUsersByIds([userId]);
 
   if (users.length === 0) {
@@ -18,6 +23,7 @@ export const addReactionService = async (messageId, userId, emoji) => {
     await session.withTransaction(async () => {
       const message = await Message.findOne({
         _id: messageId,
+        channelId,
         isDeleted: false,
       }).session(session);
 
@@ -33,7 +39,7 @@ export const addReactionService = async (messageId, userId, emoji) => {
       reaction = createdReaction;
 
       await Message.updateOne(
-        { _id: messageId },
+        { _id: messageId, channelId },
         { $inc: { reactionsCount: 1 } },
         { session },
       );
@@ -46,7 +52,12 @@ export const addReactionService = async (messageId, userId, emoji) => {
   }
 };
 
-export const removeReactionService = async (messageId, userId, emoji) => {
+export const removeReactionService = async (
+  channelId,
+  messageId,
+  userId,
+  emoji,
+) => {
   const session = await mongoose.startSession();
   let reaction;
 
@@ -54,6 +65,7 @@ export const removeReactionService = async (messageId, userId, emoji) => {
     await session.withTransaction(async () => {
       const message = await Message.findOne({
         _id: messageId,
+        channelId,
         isDeleted: false,
       }).session(session);
 
@@ -71,7 +83,7 @@ export const removeReactionService = async (messageId, userId, emoji) => {
       }
 
       await Message.updateOne(
-        { _id: messageId },
+        { _id: messageId, channelId },
         [
           {
             $set: {
@@ -96,8 +108,6 @@ export const removeReactionService = async (messageId, userId, emoji) => {
     await session.endSession();
   }
 };
-
-
 
 export const removeAllReactionsService = async (messageId) => {
   const session = await mongoose.startSession();
@@ -153,10 +163,22 @@ export const removeAllReactionsService = async (messageId) => {
   }
 };
 
+export const getReactionsForMessageService = async (channelId, messageId) => {
+  const message = await Message.findOne({
+    _id: messageId,
+    channelId,
+    isDeleted: false,
+  })
+    .select("_id")
+    .lean();
 
-export const getReactionsForMessageService = async (messageId) => {
+  if (!message) {
+    throw new Error("Message not found");
+  }
   const groupedReactions = await Reaction.aggregate([
-    { $match: { messageId: new mongoose.Types.ObjectId(messageId) } },
+    {
+      $match: { messageId: new mongoose.Types.ObjectId(messageId) },
+    },
     {
       $group: {
         _id: "$emoji",
@@ -186,7 +208,19 @@ export const getReactionsForMessageService = async (messageId) => {
   return result;
 };
 
-export const getReactionsByEmojiService = async (messageId, emoji) => {
+export const getReactionsByEmojiService = async (channelId, messageId, emoji) => {
+  const message = await Message.findOne({
+    _id: messageId,
+    channelId,
+    isDeleted: false,
+  })
+    .select("_id")
+    .lean();
+
+  if (!message) {
+    throw new Error("Message not found");
+  }
+
   const reactions = await Reaction.find({
     messageId,
     emoji,
@@ -203,10 +237,8 @@ export const getReactionsByEmojiService = async (messageId, emoji) => {
     throw new Error("No users found for the given emoji reaction");
   }
 
-
   logger.info(
     `Fetched users who reacted with ${emoji} for message ${messageId}`,
   );
   return user;
 };
- 

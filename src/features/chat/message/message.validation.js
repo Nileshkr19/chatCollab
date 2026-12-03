@@ -40,16 +40,29 @@ const messageContent = z
   .string()
   .trim()
   .min(1, "Message content cannot be empty")
-  .max(5000, "Message content cannot exceed 5000 characters");
+  .max(5000, "Message content cannot exceed 5000 characters")
+  .default("");
 
-// Create message
-export const createMessageSchema = z.object({
-  content: messageContent,
+  // Custom validation for message content based on type
+  const validateMessageContent = (message, ctx) => {
+    if (message.type === "TEXT" && !message.content) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["content"],
+        message: "Message content cannot be empty",
+      });
+    }
+  };
 
-  type: z.enum(["TEXT", "FILE", "IMAGE", "VIDEO", "AUDIO"]).default("TEXT"),
-
-  parentId: objectId.nullable().optional(),
-});
+  // Create message
+  const createMessageBaseSchema = z.object({
+    content: messageContent,
+  
+    type: z.enum(["TEXT", "FILE", "IMAGE", "VIDEO", "AUDIO"]).default("TEXT"),
+  });
+  
+  export const createMessageSchema =
+    createMessageBaseSchema.superRefine(validateMessageContent);
 
 // Update message
 export const updateMessageSchema = z.object({
@@ -100,7 +113,5 @@ export const messageSearchQuerySchema = z.object({
 });
 
 // Replies cannot themselves be reply parents (one-level threads).
-export const createReplySchema = createMessageSchema.omit({
-  parentId: true,
-});
+export const createReplySchema = createMessageSchema;
 export const messageRepliesQuerySchema = z.object(paginationQuery);

@@ -45,6 +45,27 @@ const syncChannelAfterMessageDeletion = async (channelId, session) => {
   );
 };
 
+const syncParentReplyCount = async (channelId, parentId, session) => {
+  const replyCount = await Message.countDocuments({
+    channelId,
+    parentId,
+    isDeleted: false,
+  }).session(session);
+
+  await Message.updateOne(
+    {
+      _id: parentId,
+      channelId,
+      parentId: null,
+      isDeleted: false,
+    },
+    {
+      $set: { replyCount },
+    },
+    { session },
+  );
+};
+
 // ============================================================
 // CREATE MESSAGE
 // ============================================================
@@ -172,21 +193,23 @@ export const getMessagesByChannelIdService = async (
 
     const messages = await Message.find(query)
       .sort({ createdAt: -1, _id: -1 })
-      .limit(limit);
+      .limit(limit + 1);
 
-    let nextCursor = null;
+    const hasMore = messages.length > limit;
+    const paginatedMessages = messages.slice(0, limit);
 
-    if (messages.length > 0) {
-      const lastMessage = messages[messages.length - 1];
+    const lastMessage = paginatedMessages[paginatedMessages.length - 1];
 
-      nextCursor = {
-        createdAt: lastMessage.createdAt,
-        _id: lastMessage._id,
-      };
-    }
+    const nextCursor =
+      hasMore && lastMessage
+        ? {
+            createdAt: lastMessage.createdAt,
+            _id: lastMessage._id,
+          }
+        : null;
 
     return {
-      messages,
+      messages: paginatedMessages,
       nextCursor,
     };
   } catch (error) {
@@ -238,18 +261,22 @@ export const getMessageRepliesService = async (
 
   const replies = await Message.find(query)
     .sort({ createdAt: -1, _id: -1 })
-    .limit(limit);
+    .limit(limit + 1);
+
+  const hasMore = replies.length > limit;
+  const paginatedReplies = replies.slice(0, limit);
 
   const lastReply = replies[replies.length - 1];
 
   return {
-    replies,
-    nextCursor: lastReply
-      ? {
-          createdAt: lastReply.createdAt,
-          _id: lastReply._id,
-        }
-      : null,
+    replies: paginatedReplies,
+    nextCursor:
+      hasMore && lastReply
+        ? {
+            createdAt: lastReply.createdAt,
+            _id: lastReply._id,
+          }
+        : null,
   };
 };
 
@@ -290,6 +317,10 @@ export const deleteMessageService = async (channelId, messageId, userId) => {
         throw new apiError(404, "Message not found in this channel");
       }
 
+      if (deletedMessage.parentId) {
+        await syncParentReplyCount(channelId, deletedMessage.parentId, session);
+      }
+
       // Queue attachment storage cleanup.
       await MessageAttachment.updateMany(
         {
@@ -308,10 +339,7 @@ export const deleteMessageService = async (channelId, messageId, userId) => {
       );
 
       // Remove reactions belonging to the deleted message.
-      await Reaction.deleteMany(
-        { messageId },
-        { session },
-      );
+      await Reaction.deleteMany({ messageId }, { session });
 
       // Recalculate channel preview and remove stale pinned references.
       await Channel.updateOne(
@@ -424,7 +452,7 @@ export const bulkDeleteMessagesService = async (
         channelId,
         isDeleted: false,
       })
-        .select("_id senderId")
+        .select("_id senderId parentId")
         .session(session)
         .lean();
 
@@ -481,6 +509,24 @@ export const bulkDeleteMessagesService = async (
       );
 
       deletedCount = result.modifiedCount;
+
+      const deletedMessageIdSet = new Set(ids.map((id) => String(id)));
+
+      const affectedParentIds = [
+        ...new Set(
+          messages
+            .filter(
+              (message) =>
+                message.parentId &&
+                !deletedMessageIdSet.has(String(message.parentId)),
+            )
+            .map((message) => String(message.parentId)),
+        ),
+      ];
+
+      for (const parentId of affectedParentIds) {
+        await syncParentReplyCount(channelId, parentId, session);
+      }
 
       await MessageAttachment.updateMany(
         {
@@ -571,21 +617,23 @@ export const searchMessagesInChannelService = async (
       score: { $meta: "textScore" },
     })
       .sort({ createdAt: -1, _id: -1 })
-      .limit(limit);
+      .limit(limit + 1);
 
-    let nextCursor = null;
+    const hasMore = messages.length > limit;
+    const paginatedMessages = messages.slice(0, limit);
 
-    if (messages.length > 0) {
-      const lastMessage = messages[messages.length - 1];
+    const lastMessage = paginatedMessages[paginatedMessages.length - 1];
 
-      nextCursor = {
-        createdAt: lastMessage.createdAt,
-        _id: lastMessage._id,
-      };
-    }
+    const nextCursor =
+      hasMore && lastMessage
+        ? {
+            createdAt: lastMessage.createdAt,
+            _id: lastMessage._id,
+          }
+        : null;
 
     return {
-      messages,
+      messages: paginatedMessages,
       nextCursor,
     };
   } catch (error) {
