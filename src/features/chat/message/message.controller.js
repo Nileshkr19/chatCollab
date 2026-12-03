@@ -82,6 +82,8 @@ export const deleteMessageController = asyncHandler(async (req, res) => {
     channelId,
     messageId,
     userId,
+    req.permission,
+    req.membership?.role === "OWNER",
   );
 
   logger.info(`Message ${messageId} deleted by user ${userId}`);
