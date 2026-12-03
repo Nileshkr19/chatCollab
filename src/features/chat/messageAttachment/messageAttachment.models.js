@@ -49,6 +49,12 @@ const messageAttachmentSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    storageCleanupStatus: {
+      type: String,
+      enum: ["NOT_REQUIRED", "PENDING", "COMPLETED"],
+      default: "NOT_REQUIRED",
+      index: true,
+    },
     expiresAt: {
       type: Date,
       default: null,

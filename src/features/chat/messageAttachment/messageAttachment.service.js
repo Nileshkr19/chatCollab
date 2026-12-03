@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { storageProvider } from "@config/storage.js";
 import MessageAttachment from "./messageAttachment.models.js";
 import Message from "../message/message.models.js";
@@ -22,28 +23,32 @@ const generateStorageKey = (workspaceId, channelId, originalName) => {
   return `${workspaceId}/${channelId}/${uuidv4()}-${safeName}${ext}`;
 };
 
-const decrementMessageAttachmentCount = async (messageId, count) => {
+const decrementMessageAttachmentCount = async (messageId, count, session) => {
   if (count <= 0) return;
 
-  await Message.updateOne({ _id: messageId }, [
-    {
-      $set: {
-        attachmentCount: {
-          $max: [
-            0,
-            {
-              $subtract: [{ $ifNull: ["$attachmentCount", 0] }, count],
-            },
-          ],
+  await Message.updateOne(
+    { _id: messageId },
+    [
+      {
+        $set: {
+          attachmentCount: {
+            $max: [
+              0,
+              {
+                $subtract: [{ $ifNull: ["$attachmentCount", 0] }, count],
+              },
+            ],
+          },
         },
       },
-    },
-    {
-      $set: {
-        hasAttachments: { $gt: ["$attachmentCount", 0] },
+      {
+        $set: {
+          hasAttachments: { $gt: ["$attachmentCount", 0] },
+        },
       },
-    },
-  ]);
+    ],
+    { session },
+  );
 };
 
 const validateMessageAccess = async (
@@ -248,30 +253,62 @@ export const deleteAttachmentService = async (
     query.uploadedBy = deletedBy;
   }
 
-  const deletedAttachment = await MessageAttachment.findOneAndUpdate(
-    query,
-    {
-      $set: {
-        isDeleted: true,
-        deletedBy,
-      },
-    },
-    { new: true },
-  );
+  const session = await mongoose.startSession();
 
-  if (!deletedAttachment) {
-    const error = new Error("Attachment not found or already deleted");
-    error.status = 404;
-    throw error;
-  }
-
-  await decrementMessageAttachmentCount(deletedAttachment.messageId, 1);
+  let deletedAttachment;
 
   try {
+    await session.withTransaction(async () => {
+      deletedAttachment = await MessageAttachment.findOneAndUpdate(
+        query,
+        {
+          $set: {
+            isDeleted: true,
+            deletedBy,
+            storageCleanupStatus: "PENDING",
+          },
+        },
+        {
+          new: true,
+          session,
+        },
+      );
+
+      if (!deletedAttachment) {
+        const error = new Error("Attachment not found or already deleted");
+        error.status = 404;
+        throw error;
+      }
+
+      await decrementMessageAttachmentCount(
+        deletedAttachment.messageId,
+        1,
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  // MongoDB transaction is committed at this point.
+  // Storage cleanup is deliberately outside the transaction.
+  try {
     await storageProvider.delete(deletedAttachment.key);
+
+    await MessageAttachment.updateOne(
+      {
+        _id: deletedAttachment._id,
+        storageCleanupStatus: "PENDING",
+      },
+      {
+        $set: {
+          storageCleanupStatus: "COMPLETED",
+        },
+      },
+    );
   } catch (error) {
     logger.error(
-      `Storage cleanup failed for ${deletedAttachment.key}: ${error.message}`,
+      `Storage cleanup remains pending for ${deletedAttachment.key}: ${error.message}`,
     );
   }
 
