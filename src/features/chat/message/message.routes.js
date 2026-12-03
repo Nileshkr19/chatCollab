@@ -13,6 +13,8 @@ import {
   pinMessageController,
   unpinMessageController,
   getPinnedMessagesByChannelIdController,
+  createReplyController,
+  getMessageRepliesController,
 } from "@features/chat/message/message.controller.js";
 
 import {
@@ -23,6 +25,8 @@ import {
   messageListQuerySchema,
   messageSearchQuerySchema,
   bulkDeleteMessagesSchema,
+  createReplySchema,
+  messageRepliesQuerySchema,
 } from "@features/chat/message/message.validation.js";
 
 import {
@@ -87,6 +91,28 @@ router.get(
     query: messageSearchQuerySchema,
   }),
   searchMessagesInChannelController,
+);
+
+// Create a thread reply
+router.post(
+  "/:messageId/replies",
+  checkChannelNotArchived,
+  validate({
+    params: channelMessageParamsSchema,
+    body: createReplySchema,
+  }),
+  checkPermission("messages.send"),
+  createReplyController,
+);
+
+
+router.get(
+  "/:messageId/replies",
+  validate({
+    params: channelMessageParamsSchema,
+    query: messageRepliesQuerySchema,
+  }),
+  getMessageRepliesController,
 );
 
 // Pin message

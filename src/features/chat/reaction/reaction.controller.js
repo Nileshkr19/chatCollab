@@ -3,6 +3,7 @@ import apiResponse from "@utils/apiResponse.js";
 import {
   addReactionService,
   removeReactionService,
+  removeAllReactionsService,
   getReactionsForMessageService,
   getReactionsByEmojiService,
 } from "./reaction.service.js";
@@ -30,6 +31,18 @@ export const removeReactionController = asyncHandler(async (req, res) => {
     .status(200)
     .json(new apiResponse(200, null, "Reaction removed successfully"));
 });
+
+
+export const removeAllReactionsController = asyncHandler(async (req, res) => {
+  const { messageId } = req.params;
+
+  const result = await removeAllReactionsService(messageId);
+
+  return res
+    .status(200)
+    .json(new apiResponse(200, result, "All reactions removed successfully"));
+});
+
 
 export const getReactionsForMessageController = asyncHandler(
   async (req, res) => {

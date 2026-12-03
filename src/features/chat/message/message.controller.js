@@ -17,6 +17,7 @@ import {
   pinMessageService,
   unpinMessageService,
   getPinnedMessagesByChannelIdService,
+  getMessageRepliesService,
 } from "./message.service.js";
 
 // ============================================================
@@ -159,13 +160,11 @@ export const bulkDeleteMessagesController = asyncHandler(async (req, res) => {
     `Bulk deleted ${result.modifiedCount} messages in channel ${channelId} by user ${userId}`,
   );
 
-  res
-    .status(200)
-    .json(
-      new apiResponse(true, "Messages deleted successfully", {
-        deletedCount: result.modifiedCount,
-      }),
-    );
+  res.status(200).json(
+    new apiResponse(true, "Messages deleted successfully", {
+      deletedCount: result.modifiedCount,
+    }),
+  );
 });
 
 // ============================================================
@@ -180,13 +179,11 @@ export const countMessagesByChannelIdController = asyncHandler(
 
     logger.info(`Counted messages in channel ${channelId}`);
 
-    res
-      .status(200)
-      .json(
-        new apiResponse(true, "Message count retrieved successfully", {
-          count,
-        }),
-      );
+    res.status(200).json(
+      new apiResponse(true, "Message count retrieved successfully", {
+        count,
+      }),
+    );
   },
 );
 
@@ -290,3 +287,47 @@ export const getPinnedMessagesByChannelIdController = asyncHandler(
       );
   },
 );
+
+// ============================================================
+// CREATE THREAD REPLY
+// ============================================================
+
+export const createReplyController = asyncHandler(async (req, res) => {
+  const { channelId, messageId } = req.params;
+  const senderId = req.user.userId;
+  const { content, type } = req.body;
+
+  const reply = await createMessageService(
+    channelId,
+    senderId,
+    content,
+    type,
+    messageId,
+  );
+
+  res
+    .status(201)
+    .json(new apiResponse(true, "Reply created successfully", reply));
+});
+
+// ============================================================
+// GET MESSAGE REPLIES (ALIAS FOR GET THREAD REPLIES)
+// ============================================================
+export const getMessageRepliesController = asyncHandler(async (req, res) => {
+  const { channelId, messageId } = req.params;
+  const limit = parseInt(req.query.limit, 10) || 50;
+  const cursor = req.query.cursor ? JSON.parse(req.query.cursor) : null;
+
+  const result = await getMessageRepliesService(
+    channelId,
+    messageId,
+    limit,
+    cursor,
+  );
+
+  res
+    .status(200)
+    .json(
+      new apiResponse(true, "Message replies retrieved successfully", result),
+    );
+});

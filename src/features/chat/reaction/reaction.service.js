@@ -6,76 +6,153 @@ import { getUsersByIds } from "../../auth/user-access.service.js";
 
 export const addReactionService = async (messageId, userId, emoji) => {
   const users = await getUsersByIds([userId]);
+
   if (users.length === 0) {
-    logger.warn(`User ${userId} not found while adding a reaction`);
     throw new Error("User not found");
   }
 
-  const message = await Message.findById(messageId);
-  if (!message || message.isDeleted) {
-    logger.error(`Message with ID ${messageId} not found or has been deleted`);
-    throw new Error("Message not found");
+  const session = await mongoose.startSession();
+  let reaction;
+
+  try {
+    await session.withTransaction(async () => {
+      const message = await Message.findOne({
+        _id: messageId,
+        isDeleted: false,
+      }).session(session);
+
+      if (!message) {
+        throw new Error("Message not found");
+      }
+
+      const [createdReaction] = await Reaction.create(
+        [{ messageId, userId, emoji }],
+        { session },
+      );
+
+      reaction = createdReaction;
+
+      await Message.updateOne(
+        { _id: messageId },
+        { $inc: { reactionsCount: 1 } },
+        { session },
+      );
+    });
+
+    logger.info(`Reaction added for message ${messageId} by user ${userId}`);
+    return reaction;
+  } finally {
+    await session.endSession();
   }
-
-  const existingReaction = await Reaction.findOne({
-    messageId,
-    userId,
-    emoji,
-  }).lean();
-
-  if (existingReaction) {
-    logger.warn(
-      `User ${userId} has already reacted with ${emoji} to message ${messageId}`,
-    );
-    throw new Error("Reaction already exists");
-  }
-
-  const reaction = await Reaction.create({
-    messageId,
-    userId,
-    emoji,
-  });
-
-  if (reaction) {
-    await Message.findByIdAndUpdate(
-      messageId,
-      { $inc: { reactionsCount: 1 } },
-      { new: true },
-    );
-  }
-
-  logger.info(`Reaction added for message ${messageId} by user ${userId}`);
-  return reaction;
 };
 
 export const removeReactionService = async (messageId, userId, emoji) => {
-  const message = await Message.findById(messageId);
-  if (!message || message.isDeleted) {
-    logger.error(`Message with ID ${messageId} not found or has been deleted`);
-    throw new Error("Message not found");
+  const session = await mongoose.startSession();
+  let reaction;
+
+  try {
+    await session.withTransaction(async () => {
+      const message = await Message.findOne({
+        _id: messageId,
+        isDeleted: false,
+      }).session(session);
+
+      if (!message) {
+        throw new Error("Message not found");
+      }
+
+      reaction = await Reaction.findOneAndDelete(
+        { messageId, userId, emoji },
+        { session },
+      );
+
+      if (!reaction) {
+        throw new Error("Reaction not found");
+      }
+
+      await Message.updateOne(
+        { _id: messageId },
+        [
+          {
+            $set: {
+              reactionsCount: {
+                $max: [
+                  0,
+                  {
+                    $subtract: [{ $ifNull: ["$reactionsCount", 0] }, 1],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+        { session },
+      );
+    });
+
+    logger.info(`Reaction removed for message ${messageId} by user ${userId}`);
+    return reaction;
+  } finally {
+    await session.endSession();
   }
-
-  const reaction = await Reaction.findOneAndDelete({
-    messageId,
-    userId,
-    emoji,
-  });
-
-  if (!reaction) {
-    logger.warn(
-      `Reaction with emoji ${emoji} by user ${userId} for message ${messageId} not found`,
-    );
-    throw new Error("Reaction not found");
-  }
-  await Message.findByIdAndUpdate(
-    messageId,
-    { $inc: { reactionsCount: -1 } },
-    { new: true },
-  );
-
-  logger.info(`Reaction removed for message ${messageId} by user ${userId}`);
-  return reaction;
 };
+
+
+
+export const removeAllReactionsService = async (messageId) => {
+  const session = await mongoose.startSession();
+  let deletedCount = 0;
+
+  try {
+    await session.withTransaction(async () => {
+      const message = await Message.findOne({
+        _id: messageId,
+        isDeleted: false,
+      })
+        .session(session)
+        .select("_id");
+
+      if (!message) {
+        throw new Error("Message not found");
+      }
+
+      const result = await Reaction.deleteMany({ messageId }, { session });
+
+      deletedCount = result.deletedCount;
+
+      if (deletedCount > 0) {
+        await Message.updateOne(
+          { _id: messageId },
+          [
+            {
+              $set: {
+                reactionsCount: {
+                  $max: [
+                    0,
+                    {
+                      $subtract: [
+                        { $ifNull: ["$reactionsCount", 0] },
+                        deletedCount,
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+          { session },
+        );
+      }
+    });
+
+    logger.info(`${deletedCount} reactions removed from message ${messageId}`);
+
+    return { deletedCount };
+  } finally {
+    await session.endSession();
+  }
+};
+
 
 export const getReactionsForMessageService = async (messageId) => {
   const groupedReactions = await Reaction.aggregate([

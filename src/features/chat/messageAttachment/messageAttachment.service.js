@@ -342,42 +342,59 @@ export const deleteMessageAttachmentsService = async (
     query.uploadedBy = deletedBy;
   }
 
-  // Atomically claim only attachments that are still active.
-  const attachments = await MessageAttachment.find(query).select("_id").lean();
+  const session = await mongoose.startSession();
+  let deletedAttachments = [];
 
-  if (attachments.length === 0) {
-    return {
-      success: true,
-      message: "No attachments to delete",
-      deletedCount: 0,
-    };
+  try {
+    await session.withTransaction(async () => {
+      // Reset this because withTransaction may retry its callback.
+      deletedAttachments = [];
+
+      const attachments = await MessageAttachment.find(query)
+        .select("_id")
+        .session(session)
+        .lean();
+
+      // Claim attachments sequentially inside the transaction.
+      // Do not use Promise.all with operations sharing a transaction session.
+      for (const { _id } of attachments) {
+        const deleted = await MessageAttachment.findOneAndUpdate(
+          {
+            ...query,
+            _id,
+          },
+          {
+            $set: {
+              isDeleted: true,
+              deletedBy,
+              storageCleanupStatus: "PENDING",
+            },
+          },
+          {
+            new: true,
+            session,
+          },
+        )
+          .select("_id key")
+          .lean();
+
+        if (deleted) {
+          deletedAttachments.push(deleted);
+        }
+      }
+
+      // Keep attachment records and message counters consistent.
+      await decrementMessageAttachmentCount(
+        messageId,
+        deletedAttachments.length,
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
   }
 
-  const claimedAttachments = await Promise.all(
-    attachments.map(({ _id }) =>
-      MessageAttachment.findOneAndUpdate(
-        {
-          _id,
-          channelId,
-          workspaceId,
-          isDeleted: false,
-          ...(!canDeleteAll ? { uploadedBy: deletedBy } : {}),
-        },
-        {
-          $set: {
-            isDeleted: true,
-            deletedBy,
-          },
-        },
-        { new: true },
-      )
-        .select("_id key messageId")
-        .lean(),
-    ),
-  );
-
-  const successfullyDeleted = claimedAttachments.filter(Boolean);
-  const deletedCount = successfullyDeleted.length;
+  const deletedCount = deletedAttachments.length;
 
   if (deletedCount === 0) {
     return {
@@ -387,15 +404,40 @@ export const deleteMessageAttachmentsService = async (
     };
   }
 
-  await decrementMessageAttachmentCount(messageId, deletedCount);
+  const attachmentIds = deletedAttachments.map(({ _id }) => _id);
+  const keys = deletedAttachments.map(({ key }) => key);
 
-  const keys = successfullyDeleted.map((attachment) => attachment.key);
-
+  // Storage operations happen after the MongoDB transaction commits.
   try {
     await storageProvider.deleteMany(keys);
   } catch (error) {
     logger.error(
-      `Bulk storage cleanup failed for message ${messageId}: ${error.message}`,
+      `Bulk storage cleanup remains pending for message ${messageId}: ${error.message}`,
+    );
+
+    return {
+      success: true,
+      message: "Message attachments deleted; storage cleanup is pending",
+      deletedCount,
+    };
+  }
+
+  // Mark cleanup complete only after storage deletion succeeds.
+  try {
+    await MessageAttachment.updateMany(
+      {
+        _id: { $in: attachmentIds },
+        storageCleanupStatus: "PENDING",
+      },
+      {
+        $set: {
+          storageCleanupStatus: "COMPLETED",
+        },
+      },
+    );
+  } catch (error) {
+    logger.error(
+      `Failed to mark bulk storage cleanup as completed for message ${messageId}: ${error.message}`,
     );
   }
 

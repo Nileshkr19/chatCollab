@@ -98,3 +98,9 @@ export const messageSearchQuerySchema = z.object({
     .min(1, "Search term cannot be empty")
     .max(200, "Search term cannot exceed 200 characters"),
 });
+
+// Replies cannot themselves be reply parents (one-level threads).
+export const createReplySchema = createMessageSchema.omit({
+  parentId: true,
+});
+export const messageRepliesQuerySchema = z.object(paginationQuery);
