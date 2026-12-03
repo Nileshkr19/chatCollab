@@ -17,12 +17,12 @@ import {
   deleteChannelController,
   archiveChannelController,
   unArchiveChannelController,
-} from "./channel.controller.js";
+} from "@features/chat/channel/channel.controller.js";
 
 import {
   createChannelSchema,
   updateChannelSchema,
-} from "./channel.validation.js";
+} from "@features/chat/channel/channel.validation.js";
 
 const router = express.Router({ mergeParams: true });
 

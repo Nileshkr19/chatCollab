@@ -71,11 +71,6 @@ messageAttachmentSchema.index({ workspaceId: 1 });
 messageAttachmentSchema.index({ uploadedBy: 1 });
 messageAttachmentSchema.index({ expiresAt: 1 });
 
-const MessageAttachment = mongoose.model(
-  "MessageAttachment",
-  messageAttachmentSchema,
-);
-
 messageAttachmentSchema.index(
   { channelId: 1, createdAt: -1, _id: -1 },
   {
@@ -83,6 +78,11 @@ messageAttachmentSchema.index(
       isDeleted: false,
     },
   },
+);
+
+const MessageAttachment = mongoose.model(
+  "MessageAttachment",
+  messageAttachmentSchema,
 );
 
 export default MessageAttachment;

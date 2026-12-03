@@ -8,7 +8,7 @@ export const WORKSPACE_ROLES = ["MANAGER", "MEMBER",];
 
 export const WORKSPACE_PERMISSION_GROUPS = {
   channels: ["create", "edit", "delete", "archive"],
-  members: ["invite", "remove", "manageRoles"],
+  channelMembers: ["invite", "canRemove", "manageRoles"],
 };
 
 export const DEFAULT_WORKSPACE_PERMISSIONS = {
@@ -19,9 +19,9 @@ export const DEFAULT_WORKSPACE_PERMISSIONS = {
       delete: false,
       archive: true,
     },
-    members: {
+    channelMembers: {
       invite: true,
-      remove: true,
+      canRemove: true,
       manageRoles: false,
     },
   },
@@ -33,9 +33,9 @@ export const DEFAULT_WORKSPACE_PERMISSIONS = {
       delete: false,
       archive: false,
     },
-    members: {
+    channelMembers: {
       invite: false,
-      remove: false,
+      canRemove: false,
       manageRoles: false,
     },
   },
@@ -48,7 +48,7 @@ export const DEFAULT_WORKSPACE_PERMISSIONS = {
 export const CHANNEL_PERMISSION_GROUPS = {
   messages: ["send", "editOwn", "editAll", "deleteOwn", "deleteAll", "pin"],
   attachments: ["deleteOwn", "deleteAll"],
-  channelMembers: ["invite", "remove", "manageRoles"],
+  channelMembers: ["invite", "canRemove", "manageRoles"],
   moderation: ["mute", "ban"],
   reactions: ["add", "removeOwn", "removeAll"],
   threads: ["create", "reply"],
@@ -70,7 +70,7 @@ export const DEFAULT_CHANNEL_PERMISSIONS = {
     },
     channelMembers: {
       invite: true,
-      remove: true,
+      canRemove: true,
       manageRoles: true,
     },
     moderation: {
@@ -103,7 +103,7 @@ export const DEFAULT_CHANNEL_PERMISSIONS = {
     },
     channelMembers: {
       invite: true,
-      remove: true,
+      canRemove: true,
       manageRoles: false,
     },
     moderation: {
@@ -136,7 +136,7 @@ export const DEFAULT_CHANNEL_PERMISSIONS = {
     },
     channelMembers: {
       invite: false,
-      remove: false,
+      canRemove: false,
       manageRoles: false,
     },
     moderation: {

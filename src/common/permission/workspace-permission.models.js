@@ -16,7 +16,7 @@ const workspaceChannelPermissionsSchema = new mongoose.Schema(
 const workspaceMemberPermissionsSchema = new mongoose.Schema(
   {
     invite: { type: Boolean, default: false },
-    remove: { type: Boolean, default: false },
+    canRemove: { type: Boolean, default: false },
     manageRoles: { type: Boolean, default: false },
   },
   permissionGroupOptions,
@@ -46,7 +46,7 @@ const workspacePermissionSchema = new mongoose.Schema(
         required: true,
       },
 
-      members: {
+      channelMembers: {
         type: workspaceMemberPermissionsSchema,
         required: true,
       },

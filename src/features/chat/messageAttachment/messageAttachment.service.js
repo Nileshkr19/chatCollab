@@ -145,20 +145,26 @@ export const uploadAttachmentService = async (
     if (attachment) {
       try {
         await MessageAttachment.findByIdAndDelete(attachment._id);
-      } catch (cleanUpError) {
-        logger.error("Failed to clean up attachment record:", cleanupError);
+      } catch (cleanupError) {
+        logger.error(
+          `Failed to clean up attachment record ${attachment._id}: ${cleanupError.message}`,
+        );
       }
     }
 
     try {
       await storageProvider.delete(key);
     } catch (cleanupError) {
-      logger.error("Failed to clean up uploaded file:", cleanupError);
+      logger.error(
+        `Failed to clean up uploaded file ${key}: ${cleanupError.message}`,
+      );
     }
+
     throw error;
   }
 
   logger.info(`Attachment uploaded: ${key} for message ${messageId}`);
+
   return attachment;
 };
 
@@ -231,32 +237,19 @@ export const deleteAttachmentService = async (
   workspaceId,
   canDeleteAll = false,
 ) => {
-  const attachment = await MessageAttachment.findOne({
+  const query = {
     _id: attachmentId,
     channelId,
     workspaceId,
     isDeleted: false,
-  });
+  };
 
-  if (!attachment) {
-    const error = new Error("Attachment not found");
-    error.status = 404;
-    throw error;
-  }
-
-  if (!canDeleteAll && String(attachment.uploadedBy) !== String(deletedBy)) {
-    const error = new Error("You can only delete your own attachments");
-    error.status = 403;
-    throw error;
+  if (!canDeleteAll) {
+    query.uploadedBy = deletedBy;
   }
 
   const deletedAttachment = await MessageAttachment.findOneAndUpdate(
-    {
-      _id: attachmentId,
-      channelId,
-      workspaceId,
-      isDeleted: false,
-    },
+    query,
     {
       $set: {
         isDeleted: true,
@@ -267,12 +260,12 @@ export const deleteAttachmentService = async (
   );
 
   if (!deletedAttachment) {
-    const error = new Error("Attachment was already deleted");
+    const error = new Error("Attachment not found or already deleted");
     error.status = 404;
     throw error;
   }
 
-  await decrementMessageAttachmentCount(attachment.messageId, 1);
+  await decrementMessageAttachmentCount(deletedAttachment.messageId, 1);
 
   try {
     await storageProvider.delete(deletedAttachment.key);
@@ -282,7 +275,9 @@ export const deleteAttachmentService = async (
     );
   }
 
-  logger.info(`Attachment deleted: ${attachment.key} by user ${deletedBy}`);
+  logger.info(
+    `Attachment deleted: ${deletedAttachment.key} by user ${deletedBy}`,
+  );
 
   return {
     success: true,
@@ -306,14 +301,12 @@ export const deleteMessageAttachmentsService = async (
     isDeleted: false,
   };
 
-  // Without deleteAll permission, delete only the current user's uploads.
   if (!canDeleteAll) {
     query.uploadedBy = deletedBy;
   }
 
-  const attachments = await MessageAttachment.find(query)
-    .select("_id key")
-    .lean();
+  // Atomically claim only attachments that are still active.
+  const attachments = await MessageAttachment.find(query).select("_id").lean();
 
   if (attachments.length === 0) {
     return {
@@ -323,15 +316,15 @@ export const deleteMessageAttachmentsService = async (
     };
   }
 
-  const deleteAttachments = await promise.all(
-    attachments.map((attachment) => {
+  const claimedAttachments = await Promise.all(
+    attachments.map(({ _id }) =>
       MessageAttachment.findOneAndUpdate(
         {
-          _id: attachment._id,
+          _id,
           channelId,
           workspaceId,
           isDeleted: false,
-          ...(!canDeleteAll ? { uploadedBy: deleteMany } : {}),
+          ...(!canDeleteAll ? { uploadedBy: deletedBy } : {}),
         },
         {
           $set: {
@@ -340,20 +333,29 @@ export const deleteMessageAttachmentsService = async (
           },
         },
         { new: true },
-      ).select("_id key");
-    }),
+      )
+        .select("_id key messageId")
+        .lean(),
+    ),
   );
 
-  const successfullyDeleted = deleteAttachments.filter(Boolean);
-  const keys = attachments.map((attachment) => attachment.key);
+  const successfullyDeleted = claimedAttachments.filter(Boolean);
   const deletedCount = successfullyDeleted.length;
+
+  if (deletedCount === 0) {
+    return {
+      success: true,
+      message: "No attachments to delete",
+      deletedCount: 0,
+    };
+  }
 
   await decrementMessageAttachmentCount(messageId, deletedCount);
 
+  const keys = successfullyDeleted.map((attachment) => attachment.key);
+
   try {
-    if (keys.length > 0) {
-      await storageProvider.deleteMany(keys);
-    }
+    await storageProvider.deleteMany(keys);
   } catch (error) {
     logger.error(
       `Bulk storage cleanup failed for message ${messageId}: ${error.message}`,

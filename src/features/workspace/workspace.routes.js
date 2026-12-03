@@ -74,7 +74,7 @@ router.patch(
 router.delete(
   "/:workspaceId/members/:userId",
   isMember,
-  authorizeWorkspacePermission("members.remove"),
+  authorizeWorkspacePermission("channelMembers.canRemove"),
   removeMember,
 );
 
