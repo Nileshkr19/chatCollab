@@ -8,12 +8,23 @@ import {
   updateLastReadMessage,
   getChannelReadStatus,
 } from "./readReceipts.service.js";
+import { getIO } from "../../../realtime/websocket.server.js";
+import { channelRoom } from "../../../realtime/websocket.rooms.js";
 
 export const createReadReceiptController = asyncHandler(async (req, res) => {
   const { channelId } = req.params;
   const userId = req.user.userId;
 
-  const readReceipt = await createReadReceipt(channelId, userId);
+  const { readReceipt, created } = await createReadReceipt(channelId, userId);
+
+  if (created) {
+    getIO().to(channelRoom(channelId)).emit("readReceiptCreated", {
+      channelId,
+      userId,
+      lastReadMessageId: readReceipt.lastReadMessageId,
+      lastReadAt: readReceipt.lastReadAt,
+    });
+  }
 
   return res
     .status(200)
@@ -92,6 +103,13 @@ export const updateLastReadMessageController = asyncHandler(
           new apiResponse(404, null, "Message not found or has been deleted"),
         );
     }
+
+    getIO().to(channelRoom(channelId)).emit("lastReadMessageUpdated", {
+      channelId,
+      userId,
+      lastReadMessageId: updatedReadReceipt.lastReadMessageId,
+      lastReadAt: updatedReadReceipt.lastReadAt,
+    });
 
     return res
       .status(200)

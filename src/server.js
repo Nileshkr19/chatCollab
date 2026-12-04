@@ -95,7 +95,7 @@ const startServer = async () => {
       try {
 
         // Stop the attachment cleanup worker
-        stopAttachmentCleanupWorker();
+        await stopAttachmentCleanupWorker();
         logger.info("Attachment cleanup worker stopped");
 
         // 2. Close DBs

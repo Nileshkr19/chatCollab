@@ -167,11 +167,13 @@ export const createMessageService = async (
       channelId,
       isRemoved: false,
       userId: { $ne: senderId },
-    }).select("userId");
+    }).select("userId")
+      .session(session)
+      .lean();
 
-    await Promise.all(
-      members.map((member) => incrementUnreadCount(channelId, member.userId)),
-    );
+    for (const member of members) {
+      await incrementUnreadCount(channelId, member.userId, session);
+    }
 
     logger.info(`Message created in channel ${channelId} by user ${senderId}`);
 

@@ -113,14 +113,14 @@ export const uploadAttachmentService = async (
   };
 
   const key = generateStorageKey(workspaceId, channelId, safeFile.originalname);
-
   const fileType = validatedFile.fileType;
 
   let attachment;
 
   try {
-    await storageProvider.upload(key, safeFile.buffer, safeFile.mimetype);
-
+    // Reserve the storage key in MongoDB before uploading.
+    // If the process crashes after upload, the cleanup worker can
+    // still discover this record after its upload lease expires.
     attachment = await MessageAttachment.create({
       messageId,
       channelId,
@@ -132,46 +132,108 @@ export const uploadAttachmentService = async (
       mimeType: safeFile.mimetype,
       key,
       fileType,
+      isDeleted: true,
+      uploadStatus: "UPLOADING",
+      uploadLeaseExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      storageCleanupStatus: "NOT_REQUIRED",
     });
 
-    const updatedMessage = await Message.findOneAndUpdate(
-      { _id: messageId, channelId, isDeleted: false },
-      {
-        $inc: { attachmentCount: 1 },
-        $set: { hasAttachments: true },
-      },
-      { new: true },
-    );
+    await storageProvider.upload(key, safeFile.buffer, safeFile.mimetype);
 
-    if (!updatedMessage) {
-      throw new Error("Message is no longer available");
+    const session = await mongoose.startSession();
+
+    let activeAttachment;
+
+    try {
+      await session.withTransaction(async () => {
+        const updatedMessage = await Message.findOneAndUpdate(
+          {
+            _id: messageId,
+            channelId,
+            isDeleted: false,
+          },
+          {
+            $inc: { attachmentCount: 1 },
+            $set: { hasAttachments: true },
+          },
+          {
+            new: true,
+            session,
+          },
+        );
+
+        if (!updatedMessage) {
+          throw new Error("Message is no longer available");
+        }
+
+        activeAttachment = await MessageAttachment.findOneAndUpdate(
+          {
+            _id: attachment._id,
+            isDeleted: true,
+            uploadStatus: "UPLOADING",
+            uploadLeaseExpiresAt: { $gt: new Date() },
+          },
+          {
+            $set: {
+              isDeleted: false,
+              uploadStatus: "READY",
+              uploadLeaseExpiresAt: null,
+              storageCleanupStatus: "NOT_REQUIRED",
+            },
+          },
+          {
+            new: true,
+            session,
+          },
+        );
+
+        if (!activeAttachment) {
+          throw new Error("Attachment upload reservation is no longer valid");
+        }
+      });
+    } finally {
+      await session.endSession();
     }
+
+    if (!activeAttachment) {
+      throw new Error("Failed to activate uploaded attachment");
+    }
+
+    logger.info(`Attachment uploaded: ${key} for message ${messageId}`);
+
+    return activeAttachment;
   } catch (error) {
+    // Do not delete the reservation. It is the durable cleanup record.
+    // If this update fails, the upload lease will eventually expire and
+    // the cleanup worker will discover it.
     if (attachment) {
       try {
-        await MessageAttachment.findByIdAndDelete(attachment._id);
+        await MessageAttachment.updateOne(
+          {
+            _id: attachment._id,
+            uploadStatus: "UPLOADING",
+          },
+          {
+            $set: {
+              isDeleted: true,
+              uploadStatus: "FAILED",
+              uploadLeaseExpiresAt: null,
+              storageCleanupStatus: "PENDING",
+              cleanupLastError: error.message.slice(0, 1000),
+            },
+          },
+        );
       } catch (cleanupError) {
         logger.error(
-          `Failed to clean up attachment record ${attachment._id}: ${cleanupError.message}`,
+          `Failed to schedule cleanup for attachment ${attachment._id}: ${cleanupError.message}`,
         );
       }
     }
 
-    try {
-      await storageProvider.delete(key);
-    } catch (cleanupError) {
-      logger.error(
-        `Failed to clean up uploaded file ${key}: ${cleanupError.message}`,
-      );
-    }
-
     throw error;
   }
-
-  logger.info(`Attachment uploaded: ${key} for message ${messageId}`);
-
-  return attachment;
 };
+
 
 export const getMessageAttachmentsService = async (
   messageId,
@@ -266,6 +328,8 @@ export const deleteAttachmentService = async (
             isDeleted: true,
             deletedBy,
             storageCleanupStatus: "PENDING",
+            cleanupClaimedBy: null,
+            cleanupLeaseExpiresAt: null,
           },
         },
         {
@@ -290,37 +354,17 @@ export const deleteAttachmentService = async (
     await session.endSession();
   }
 
-  // MongoDB transaction is committed at this point.
-  // Storage cleanup is deliberately outside the transaction.
-  try {
-    await storageProvider.delete(deletedAttachment.key);
-
-    await MessageAttachment.updateOne(
-      {
-        _id: deletedAttachment._id,
-        storageCleanupStatus: "PENDING",
-      },
-      {
-        $set: {
-          storageCleanupStatus: "COMPLETED",
-        },
-      },
-    );
-  } catch (error) {
-    logger.error(
-      `Storage cleanup remains pending for ${deletedAttachment.key}: ${error.message}`,
-    );
-  }
-
   logger.info(
-    `Attachment deleted: ${deletedAttachment.key} by user ${deletedBy}`,
+    `Attachment deletion queued: ${deletedAttachment.key} by user ${deletedBy}`,
   );
 
   return {
     success: true,
-    message: "Attachment deleted successfully",
+    message: "Attachment deleted successfully; storage cleanup queued",
   };
 };
+
+
 
 export const deleteMessageAttachmentsService = async (
   messageId,
@@ -343,20 +387,17 @@ export const deleteMessageAttachmentsService = async (
   }
 
   const session = await mongoose.startSession();
-  let deletedAttachments = [];
+  let deletedCount = 0;
 
   try {
     await session.withTransaction(async () => {
-      // Reset this because withTransaction may retry its callback.
-      deletedAttachments = [];
-
       const attachments = await MessageAttachment.find(query)
         .select("_id")
         .session(session)
         .lean();
 
-      // Claim attachments sequentially inside the transaction.
-      // Do not use Promise.all with operations sharing a transaction session.
+      let claimedCount = 0;
+
       for (const { _id } of attachments) {
         const deleted = await MessageAttachment.findOneAndUpdate(
           {
@@ -368,6 +409,8 @@ export const deleteMessageAttachmentsService = async (
               isDeleted: true,
               deletedBy,
               storageCleanupStatus: "PENDING",
+              cleanupClaimedBy: null,
+              cleanupLeaseExpiresAt: null,
             },
           },
           {
@@ -375,79 +418,33 @@ export const deleteMessageAttachmentsService = async (
             session,
           },
         )
-          .select("_id key")
+          .select("_id")
           .lean();
 
         if (deleted) {
-          deletedAttachments.push(deleted);
+          claimedCount += 1;
         }
       }
 
-      // Keep attachment records and message counters consistent.
-      await decrementMessageAttachmentCount(
-        messageId,
-        deletedAttachments.length,
-        session,
-      );
+      deletedCount = claimedCount;
+
+      await decrementMessageAttachmentCount(messageId, deletedCount, session);
     });
   } finally {
     await session.endSession();
   }
 
-  const deletedCount = deletedAttachments.length;
-
-  if (deletedCount === 0) {
-    return {
-      success: true,
-      message: "No attachments to delete",
-      deletedCount: 0,
-    };
-  }
-
-  const attachmentIds = deletedAttachments.map(({ _id }) => _id);
-  const keys = deletedAttachments.map(({ key }) => key);
-
-  // Storage operations happen after the MongoDB transaction commits.
-  try {
-    await storageProvider.deleteMany(keys);
-  } catch (error) {
-    logger.error(
-      `Bulk storage cleanup remains pending for message ${messageId}: ${error.message}`,
-    );
-
-    return {
-      success: true,
-      message: "Message attachments deleted; storage cleanup is pending",
-      deletedCount,
-    };
-  }
-
-  // Mark cleanup complete only after storage deletion succeeds.
-  try {
-    await MessageAttachment.updateMany(
-      {
-        _id: { $in: attachmentIds },
-        storageCleanupStatus: "PENDING",
-      },
-      {
-        $set: {
-          storageCleanupStatus: "COMPLETED",
-        },
-      },
-    );
-  } catch (error) {
-    logger.error(
-      `Failed to mark bulk storage cleanup as completed for message ${messageId}: ${error.message}`,
-    );
-  }
-
   logger.info(
-    `${deletedCount} attachments deleted for message ${messageId} by user ${deletedBy}`,
+    `${deletedCount} attachments queued for deletion from message ${messageId} by user ${deletedBy}`,
   );
 
   return {
     success: true,
-    message: "Message attachments deleted successfully",
+    message:
+      deletedCount > 0
+        ? "Message attachments deleted; storage cleanup queued"
+        : "No attachments to delete",
     deletedCount,
   };
 };
+

@@ -11,6 +11,7 @@ if (!supabaseUrl || !supabaseKey) {
 }
 
 const supabase = createClient(supabaseUrl, supabaseKey);
+
 const BUCKET_NAME = "attachments";
 const DELETE_CHUNK_SIZE = 100;
 
@@ -19,7 +20,12 @@ const validateStorageKey = (key) => {
     typeof key !== "string" ||
     !key.trim() ||
     key.startsWith("/") ||
-    key.includes("..")
+    key.endsWith("/") ||
+    key.includes("\\") ||
+    key.includes("\0") ||
+    key
+      .split("/")
+      .some((segment) => !segment || segment === "." || segment === "..")
   ) {
     throw new Error("Invalid storage key");
   }
@@ -64,19 +70,7 @@ export const storageProvider = {
   },
 
   async delete(key) {
-    validateStorageKey(key);
-
-    const { error } = await supabase.storage.from(BUCKET_NAME).remove([key]);
-
-    if (error) {
-      logger.error(
-        `Failed to delete file from Supabase Storage: ${error.message}`,
-      );
-
-      throw error;
-    }
-
-    logger.info(`File deleted from Supabase Storage with key: ${key}`);
+    return this.deleteMany([key]);
   },
 
   async deleteMany(keys) {
