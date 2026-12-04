@@ -401,11 +401,6 @@ export const updateMemberRoleService = async (
     throw new apiError(404, "Workspace not found");
   }
 
-  let slug;
-
-  if (updatedData.name && updatedData.name !== workspace.name) {
-    slug = await generateUniqueSlug(updatedData.name);
-  }
   const member = await prisma.workspaceMember.findUnique({
     where: {
       workspace_id_user_id: {

@@ -337,7 +337,7 @@ export const leaveChannelService = async (
 
   await Channel.findByIdAndUpdate(channelId, { $inc: { memberCount: -1 } });
 
-  await revokeChannelAccess(targetUserId, channelId);
+  await revokeChannelAccess(userId, channelId);
 
   logger.info(`User ${userId} left channel ${channelId}`);
 
