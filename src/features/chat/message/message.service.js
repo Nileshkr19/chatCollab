@@ -1,9 +1,93 @@
+import mongoose from "mongoose";
+import MessageAttachment from "@features/chat/messageAttachment/messageAttachment.models.js";
+import Reaction from "@features/chat/reaction/reaction.models.js";
 import Message from "@features/chat/message/message.models.js";
 import Channel from "@features/chat/channel/channel.models.js";
 import logger from "@utils/logger.js";
 import ChannelMember from "@features/chat/member/channelMember.models.js";
 import { incrementUnreadCount } from "@features/chat/readReceipts/readReceipts.service.js";
 import apiError from "@utils/apiError";
+
+const syncChannelAfterMessageDeletion = async (channelId, session) => {
+  const latestMessage = await Message.findOne({
+    channelId,
+    isDeleted: false,
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session)
+    .lean();
+
+  await Channel.updateOne(
+    { _id: channelId },
+    {
+      $set: {
+        lastMessage: latestMessage
+          ? {
+              messageId: latestMessage._id,
+              content: latestMessage.content,
+              senderId: latestMessage.senderId,
+              sentAt: latestMessage.createdAt,
+            }
+          : null,
+      },
+      $pull: {
+        pinnedMessages: {
+          $in: await Message.find({
+            channelId,
+            isDeleted: true,
+          })
+            .distinct("_id")
+            .session(session),
+        },
+      },
+    },
+    { session },
+  );
+};
+
+const syncParentReplyCount = async (channelId, parentId, session) => {
+  const replyCount = await Message.countDocuments({
+    channelId,
+    parentId,
+    isDeleted: false,
+  }).session(session);
+
+  await Message.updateOne(
+    {
+      _id: parentId,
+      channelId,
+      parentId: null,
+      isDeleted: false,
+    },
+    {
+      $set: { replyCount },
+    },
+    { session },
+  );
+};
+
+const assertCanDeleteMessages = (
+  messages,
+  userId,
+  permissions,
+  isWorkspaceOwner,
+) => {
+  if (isWorkspaceOwner) return;
+
+  const canDeleteOwn = permissions?.messages?.deleteOwn;
+  const canDeleteAll = permissions?.messages?.deleteAll;
+
+  if (!canDeleteOwn && !canDeleteAll) {
+    throw new apiError(403, "You do not have permission to delete messages");
+  }
+
+  if (
+    !canDeleteAll &&
+    messages.some((message) => String(message.senderId) !== String(userId))
+  ) {
+    throw new apiError(403, "You cannot delete messages sent by other users");
+  }
+};
 
 // ============================================================
 // CREATE MESSAGE
@@ -16,33 +100,80 @@ export const createMessageService = async (
   type,
   parentId,
 ) => {
+  const session = await mongoose.startSession();
+  let newMessage;
+
   try {
-    const newMessage = await Message.create({
-      channelId,
-      senderId,
-      content,
-      type,
-      parentId,
+    await session.withTransaction(async () => {
+      if (parentId) {
+        const parentMessage = await Message.findOne({
+          _id: parentId,
+          channelId,
+          parentId: null,
+          isDeleted: false,
+        }).session(session);
+
+        if (!parentMessage) {
+          throw new apiError(404, "Parent message not found in this channel");
+        }
+      }
+
+      [newMessage] = await Message.create(
+        [
+          {
+            channelId,
+            senderId,
+            content,
+            type,
+            parentId: parentId || null,
+          },
+        ],
+        { session },
+      );
+
+      if (parentId) {
+        const updatedParent = await Message.updateOne(
+          {
+            _id: parentId,
+            channelId,
+            parentId: null,
+            isDeleted: false,
+          },
+          { $inc: { replyCount: 1 } },
+          { session },
+        );
+
+        if (updatedParent.modifiedCount !== 1) {
+          throw new apiError(409, "Parent message is no longer available");
+        }
+      }
+
+      await Channel.findByIdAndUpdate(
+        channelId,
+        {
+          lastMessage: {
+            messageId: newMessage._id,
+            content: newMessage.content,
+            senderId: newMessage.senderId,
+            sentAt: newMessage.createdAt,
+          },
+        },
+        { session },
+      );
+      // Unread receipts are updated after the message transaction commits.
+      const members = await ChannelMember.find({
+        channelId,
+        isRemoved: false,
+        userId: { $ne: senderId },
+      })
+        .select("userId")
+        .session(session)
+        .lean();
+
+      for (const member of members) {
+        await incrementUnreadCount(channelId, member.userId, session);
+      }
     });
-
-    await Channel.findByIdAndUpdate(channelId, {
-      lastMessage: {
-        messageId: newMessage._id,
-        content: newMessage.content,
-        senderId: newMessage.senderId,
-        sentAt: newMessage.createdAt,
-      },
-    });
-
-    const members = await ChannelMember.find({
-      channelId,
-      isRemoved: false,
-      userId: { $ne: senderId },
-    }).select("userId");
-
-    await Promise.all(
-      members.map((member) => incrementUnreadCount(channelId, member.userId)),
-    );
 
     logger.info(`Message created in channel ${channelId} by user ${senderId}`);
 
@@ -52,6 +183,8 @@ export const createMessageService = async (
       `Error creating message in channel ${channelId}: ${error.message}`,
     );
     throw error;
+  } finally {
+    await session.endSession();
   }
 };
 
@@ -67,6 +200,7 @@ export const getMessagesByChannelIdService = async (
   try {
     const query = {
       channelId,
+      parentId: null,
       isDeleted: false,
     };
 
@@ -84,21 +218,23 @@ export const getMessagesByChannelIdService = async (
 
     const messages = await Message.find(query)
       .sort({ createdAt: -1, _id: -1 })
-      .limit(limit);
+      .limit(limit + 1);
 
-    let nextCursor = null;
+    const hasMore = messages.length > limit;
+    const paginatedMessages = messages.slice(0, limit);
 
-    if (messages.length > 0) {
-      const lastMessage = messages[messages.length - 1];
+    const lastMessage = paginatedMessages[paginatedMessages.length - 1];
 
-      nextCursor = {
-        createdAt: lastMessage.createdAt,
-        _id: lastMessage._id,
-      };
-    }
+    const nextCursor =
+      hasMore && lastMessage
+        ? {
+            createdAt: lastMessage.createdAt,
+            _id: lastMessage._id,
+          }
+        : null;
 
     return {
-      messages,
+      messages: paginatedMessages,
       nextCursor,
     };
   } catch (error) {
@@ -110,30 +246,211 @@ export const getMessagesByChannelIdService = async (
 };
 
 // ============================================================
+// GET MESSAGE REPLIES BY PARENT MESSAGE ID AND CHANNEL ID
+// ============================================================
+
+export const getMessageRepliesService = async (
+  channelId,
+  parentId,
+  limit = 50,
+  cursor,
+) => {
+  const parentMessage = await Message.findOne({
+    _id: parentId,
+    channelId,
+    parentId: null,
+    isDeleted: false,
+  }).select("_id");
+
+  if (!parentMessage) {
+    throw new apiError(404, "Parent message not found in this channel");
+  }
+
+  const query = {
+    channelId,
+    parentId,
+    isDeleted: false,
+  };
+
+  if (cursor) {
+    const cursorDate = new Date(cursor.createdAt);
+
+    query.$or = [
+      { createdAt: { $lt: cursorDate } },
+      {
+        createdAt: cursorDate,
+        _id: { $lt: cursor._id },
+      },
+    ];
+  }
+
+  const replies = await Message.find(query)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1);
+
+  const hasMore = replies.length > limit;
+  const paginatedReplies = replies.slice(0, limit);
+
+  const lastReply = paginatedReplies[paginatedReplies.length - 1];
+
+  return {
+    replies: paginatedReplies,
+    nextCursor:
+      hasMore && lastReply
+        ? {
+            createdAt: lastReply.createdAt,
+            _id: lastReply._id,
+          }
+        : null,
+  };
+};
+
+// ============================================================
 // DELETE MESSAGE
 // ============================================================
 
-export const deleteMessageService = async (channelId, messageId, userId) => {
+export const deleteMessageService = async (
+  channelId,
+  messageId,
+  userId,
+  permissions,
+  isWorkspaceOwner = false,
+) => {
+  const session = await mongoose.startSession();
+
+  let deletedMessage;
+
   try {
-    const deletedMessage = await Message.findOneAndUpdate(
-      {
+    await session.withTransaction(async () => {
+      const targetMessage = await Message.findOne({
         _id: messageId,
         channelId,
         isDeleted: false,
-      },
-      {
-        $set: {
-          isDeleted: true,
-          deletedBy: userId,
-          deletedAt: new Date(),
-        },
-      },
-      { new: true },
-    );
+      })
+        .select("_id senderId parentId")
+        .session(session)
+        .lean();
 
-    if (!deletedMessage) {
-      throw new apiError(404, "Message not found in this channel");
-    }
+      if (!targetMessage) {
+        throw new apiError(404, "Message not found in this channel");
+      }
+
+      // Deleting a parent also deletes its active replies.
+      const replies = targetMessage.parentId
+        ? []
+        : await Message.find({
+            channelId,
+            parentId: targetMessage._id,
+            isDeleted: false,
+          })
+            .select("_id senderId")
+            .session(session)
+            .lean();
+
+      const affectedMessages = [targetMessage, ...replies];
+
+      assertCanDeleteMessages(
+        affectedMessages,
+        userId,
+        permissions,
+        isWorkspaceOwner,
+      );
+
+      const affectedIds = affectedMessages.map((message) => message._id);
+
+      const deletedAt = new Date();
+
+      deletedMessage = await Message.findOneAndUpdate(
+        {
+          _id: messageId,
+          channelId,
+          isDeleted: false,
+        },
+        {
+          $set: {
+            isDeleted: true,
+            deletedBy: userId,
+            deletedAt,
+            hasAttachments: false,
+            attachmentCount: 0,
+            reactionsCount: 0,
+          },
+        },
+        {
+          new: true,
+          session,
+        },
+      );
+
+      if (!deletedMessage) {
+        throw new apiError(409, "Message is no longer available");
+      }
+
+      // Soft-delete all active replies when deleting a parent.
+      if (replies.length > 0) {
+        const replyResult = await Message.updateMany(
+          {
+            _id: { $in: replies.map((reply) => reply._id) },
+            channelId,
+            isDeleted: false,
+          },
+          {
+            $set: {
+              isDeleted: true,
+              deletedBy: userId,
+              deletedAt,
+              hasAttachments: false,
+              attachmentCount: 0,
+              reactionsCount: 0,
+            },
+          },
+          { session },
+        );
+
+        if (replyResult.modifiedCount !== replies.length) {
+          throw new apiError(409, "Some replies are no longer available");
+        }
+      }
+
+      await MessageAttachment.updateMany(
+        {
+          messageId: { $in: affectedIds },
+          channelId,
+          isDeleted: false,
+        },
+        {
+          $set: {
+            isDeleted: true,
+            deletedBy: userId,
+            storageCleanupStatus: "PENDING",
+          },
+        },
+        { session },
+      );
+
+      await Reaction.deleteMany(
+        { messageId: { $in: affectedIds } },
+        { session },
+      );
+
+      await Channel.updateOne(
+        { _id: channelId },
+        {
+          $pull: {
+            pinnedMessages: { $in: affectedIds },
+          },
+        },
+        { session },
+      );
+
+      // For a deleted reply, synchronize its still-active parent.
+      // For a deleted parent, no reply-count update is needed.
+      if (targetMessage.parentId) {
+        await syncParentReplyCount(channelId, targetMessage.parentId, session);
+      }
+
+      await syncChannelAfterMessageDeletion(channelId, session);
+    });
 
     logger.info(`Message ${messageId} deleted by user ${userId}`);
 
@@ -141,6 +458,8 @@ export const deleteMessageService = async (channelId, messageId, userId) => {
   } catch (error) {
     logger.error(`Error deleting message ${messageId}: ${error.message}`);
     throw error;
+  } finally {
+    await session.endSession();
   }
 };
 
@@ -217,6 +536,8 @@ export const bulkDeleteMessagesService = async (
   permissions,
   isWorkspaceOwner,
 ) => {
+  const session = await mongoose.startSession();
+
   try {
     const uniqueMessageIds = [...new Set(messageIds)];
 
@@ -224,70 +545,148 @@ export const bulkDeleteMessagesService = async (
       throw new apiError(400, "No message IDs provided");
     }
 
-    const messages = await Message.find({
-      _id: { $in: uniqueMessageIds },
-      channelId,
-      isDeleted: false,
-    })
-      .select("_id senderId")
-      .lean();
+    let deletedCount = 0;
 
-    if (messages.length !== uniqueMessageIds.length) {
-      throw new apiError(
-        404,
-        "One or more messages were not found in this channel",
-      );
-    }
-
-    if (!isWorkspaceOwner) {
-      const canDeleteOwn = permissions?.messages?.deleteOwn;
-      const canDeleteAll = permissions?.messages?.deleteAll;
-
-      const hasOtherUsersMessages = messages.some(
-        (message) => String(message.senderId) !== String(userId),
-      );
-
-      if (!canDeleteOwn && !canDeleteAll) {
-        throw new apiError(
-          403,
-          "You do not have permission to delete messages",
-        );
-      }
-
-      if (hasOtherUsersMessages && !canDeleteAll) {
-        throw new apiError(
-          403,
-          "You cannot delete messages sent by other users",
-        );
-      }
-    }
-
-    const deletedMessages = await Message.updateMany(
-      {
+    await session.withTransaction(async () => {
+      const messages = await Message.find({
         _id: { $in: uniqueMessageIds },
         channelId,
         isDeleted: false,
-      },
-      {
-        $set: {
-          isDeleted: true,
-          deletedBy: userId,
-          deletedAt: new Date(),
+      })
+        .select("_id senderId parentId")
+        .session(session)
+        .lean();
+
+      if (messages.length !== uniqueMessageIds.length) {
+        throw new apiError(
+          404,
+          "One or more messages were not found in this channel",
+        );
+      }
+
+      const parentIds = messages
+        .filter((message) => !message.parentId)
+        .map((message) => message._id);
+
+      const replies = parentIds.length
+        ? await Message.find({
+            channelId,
+            parentId: { $in: parentIds },
+            isDeleted: false,
+          })
+            .select("_id senderId parentId")
+            .session(session)
+            .lean()
+        : [];
+
+      const affectedMessages = [
+        ...new Map(
+          [...messages, ...replies].map((message) => [
+            String(message._id),
+            message,
+          ]),
+        ).values(),
+      ];
+
+      assertCanDeleteMessages(
+        affectedMessages,
+        userId,
+        permissions,
+        isWorkspaceOwner,
+      );
+
+      const ids = [
+        ...new Set(affectedMessages.map((message) => String(message._id))),
+      ];
+
+      const objectIds = affectedMessages.map((message) => message._id);
+      const deletedAt = new Date();
+
+      const result = await Message.updateMany(
+        {
+          _id: { $in: objectIds },
+          channelId,
+          isDeleted: false,
         },
-      },
-    );
+        {
+          $set: {
+            isDeleted: true,
+            deletedBy: userId,
+            deletedAt,
+            hasAttachments: false,
+            attachmentCount: 0,
+            reactionsCount: 0,
+          },
+        },
+        { session },
+      );
 
-    logger.info(
-      `Bulk deleted ${deletedMessages.modifiedCount} messages by user ${userId}`,
-    );
+      if (result.modifiedCount !== objectIds.length) {
+        throw new apiError(409, "Some messages are no longer available");
+      }
 
-    return deletedMessages;
+      deletedCount = result.modifiedCount;
+
+      // Only synchronize parents that are not themselves being deleted.
+      const deletedMessageIdSet = new Set(ids);
+
+      const affectedParentIds = [
+        ...new Set(
+          affectedMessages
+            .filter(
+              (message) =>
+                message.parentId &&
+                !deletedMessageIdSet.has(String(message.parentId)),
+            )
+            .map((message) => String(message.parentId)),
+        ),
+      ];
+
+      for (const parentId of affectedParentIds) {
+        await syncParentReplyCount(channelId, parentId, session);
+      }
+
+      await MessageAttachment.updateMany(
+        {
+          messageId: { $in: objectIds },
+          channelId,
+          isDeleted: false,
+        },
+        {
+          $set: {
+            isDeleted: true,
+            deletedBy: userId,
+            storageCleanupStatus: "PENDING",
+          },
+        },
+        { session },
+      );
+
+      await Reaction.deleteMany({ messageId: { $in: objectIds } }, { session });
+
+      await Channel.updateOne(
+        { _id: channelId },
+        {
+          $pull: {
+            pinnedMessages: { $in: objectIds },
+          },
+        },
+        { session },
+      );
+
+      await syncChannelAfterMessageDeletion(channelId, session);
+    });
+
+    logger.info(`Bulk deleted ${deletedCount} messages by user ${userId}`);
+
+    return { modifiedCount: deletedCount };
   } catch (error) {
     logger.error(`Error bulk deleting messages: ${error.message}`);
     throw error;
+  } finally {
+    await session.endSession();
   }
 };
-
 // ============================================================
 // COUNT MESSAGES
 // ============================================================
@@ -340,21 +739,23 @@ export const searchMessagesInChannelService = async (
       score: { $meta: "textScore" },
     })
       .sort({ createdAt: -1, _id: -1 })
-      .limit(limit);
+      .limit(limit + 1);
 
-    let nextCursor = null;
+    const hasMore = messages.length > limit;
+    const paginatedMessages = messages.slice(0, limit);
 
-    if (messages.length > 0) {
-      const lastMessage = messages[messages.length - 1];
+    const lastMessage = paginatedMessages[paginatedMessages.length - 1];
 
-      nextCursor = {
-        createdAt: lastMessage.createdAt,
-        _id: lastMessage._id,
-      };
-    }
+    const nextCursor =
+      hasMore && lastMessage
+        ? {
+            createdAt: lastMessage.createdAt,
+            _id: lastMessage._id,
+          }
+        : null;
 
     return {
-      messages,
+      messages: paginatedMessages,
       nextCursor,
     };
   } catch (error) {

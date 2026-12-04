@@ -14,6 +14,7 @@ export const uploadAttachmentParamsSchema = z.object({
 
 export const messageAttachmentParamsSchema = z.object({
   workspaceId,
+  channelId: objectId,
   messageId: objectId,
 });
 
@@ -24,13 +25,12 @@ export const channelAttachmentParamsSchema = z.object({
 
 export const attachmentParamsSchema = z.object({
   workspaceId,
+  channelId: objectId,
   attachmentId: objectId,
 });
 
 export const channelAttachmentsQuerySchema = z.object({
-  fileType: z
-    .enum(["IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "OTHER"])
-    .optional(),
+  fileType: z.enum(["IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "OTHER"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: objectId.optional(),
 });

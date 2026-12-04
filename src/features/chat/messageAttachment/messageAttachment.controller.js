@@ -9,8 +9,16 @@ import {
   deleteMessageAttachmentsService,
 } from "./messageAttachment.service.js";
 
+const canDeleteAllAttachments = (req) => {
+  return (
+    req.membership?.role === "OWNER" ||
+    req.permission?.attachments?.deleteAll === true
+  );
+};
+
 export const uploadAttachmentController = asyncHandler(async (req, res) => {
   const file = req.file;
+
   if (!file) {
     throw new apiError(400, "File is required");
   }
@@ -33,9 +41,13 @@ export const uploadAttachmentController = asyncHandler(async (req, res) => {
 
 export const getMessageAttachmentsController = asyncHandler(
   async (req, res) => {
-    const { messageId } = req.params;
+    const { messageId, channelId, workspaceId } = req.params;
 
-    const attachments = await getMessageAttachmentsService(messageId);
+    const attachments = await getMessageAttachmentsService(
+      messageId,
+      channelId,
+      workspaceId,
+    );
 
     return res
       .status(200)
@@ -73,27 +85,35 @@ export const getChannelAttachmentsController = asyncHandler(
 );
 
 export const deleteAttachmentController = asyncHandler(async (req, res) => {
-  const { attachmentId } = req.params;
+  const { attachmentId, channelId, workspaceId } = req.params;
   const deletedBy = req.user.userId;
+  const canDeleteAll = canDeleteAllAttachments(req);
 
-  await deleteAttachmentService(attachmentId, deletedBy);
+  const result = await deleteAttachmentService(
+    attachmentId,
+    deletedBy,
+    channelId,
+    workspaceId,
+    canDeleteAll,
+  );
 
-  return res
-    .status(200)
-    .json(new apiResponse(200, null, "Attachment deleted successfully"));
+  return res.status(200).json(new apiResponse(200, result, result.message));
 });
 
 export const deleteMessageAttachmentsController = asyncHandler(
   async (req, res) => {
-    const { messageId } = req.params;
+    const { messageId, channelId, workspaceId } = req.params;
     const deletedBy = req.user.userId;
+    const canDeleteAll = canDeleteAllAttachments(req);
 
-    await deleteMessageAttachmentsService(messageId, deletedBy);
+    const result = await deleteMessageAttachmentsService(
+      messageId,
+      deletedBy,
+      channelId,
+      workspaceId,
+      canDeleteAll,
+    );
 
-    return res
-      .status(200)
-      .json(
-        new apiResponse(200, null, "Message attachments deleted successfully"),
-      );
+    return res.status(200).json(new apiResponse(200, result, result.message));
   },
 );

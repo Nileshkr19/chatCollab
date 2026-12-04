@@ -46,6 +46,10 @@ const channelSchema = new mongoose.Schema(
       enum: ["GROUP", "DM"],
       default: "GROUP",
     },
+    dmKey: {
+      type: String,
+      default: null,
+    },
     workspaceId: {
       type: String,
       required: true,
@@ -98,6 +102,17 @@ channelSchema.index({ workspaceId: 1 });
 channelSchema.index({ workspaceId: 1, name: 1, type: 1 });
 channelSchema.index({ workspaceId: 1, lastMessage: 1 });
 channelSchema.index({ workspaceId: 1, memberCount: -1 });
+
+channelSchema.index(
+  { workspaceId: 1, dmKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      type: "DM",
+      isRemoved: false,
+    },
+  },
+);
 
 const Channel = mongoose.model("Channel", channelSchema);
 

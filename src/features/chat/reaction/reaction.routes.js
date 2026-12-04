@@ -13,11 +13,28 @@ import {
 } from "./reaction.validation.js";
 
 import { validate } from "@middleware/validate.middleware.js";
+import {
+  checkWorkspaceMembership,
+  checkChannelMembership,
+  checkChannelNotRemoved,
+  checkChannelNotArchived,
+} from "../chat.middleware.js";
+import { checkPermission } from "@common/permission/permission.middleware.js";
 
 const router = express.Router({ mergeParams: true });
 
+const reactionReadAccess = [
+  checkWorkspaceMembership,
+  checkChannelMembership,
+  checkChannelNotRemoved,
+];
+
+const reactionWriteAccess = [...reactionReadAccess, checkChannelNotArchived];
+
 router.post(
   "/",
+  ...reactionWriteAccess,
+  checkPermission("reactions.add"),
   validate({
     params: reactionMessageParamsSchema,
     body: reactionBodySchema,
@@ -27,6 +44,8 @@ router.post(
 
 router.delete(
   "/",
+  ...reactionWriteAccess,
+  checkPermission("reactions.removeOwn"),
   validate({
     params: reactionMessageParamsSchema,
     body: reactionBodySchema,
@@ -36,17 +55,15 @@ router.delete(
 
 router.get(
   "/",
-  validate({
-    params: reactionMessageParamsSchema,
-  }),
+  ...reactionReadAccess,
+  validate({ params: reactionMessageParamsSchema }),
   getReactionsForMessageController,
 );
 
 router.get(
   "/:emoji",
-  validate({
-    params: reactionEmojiParamsSchema,
-  }),
+  ...reactionReadAccess,
+  validate({ params: reactionEmojiParamsSchema }),
   getReactionsByEmojiController,
 );
 

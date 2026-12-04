@@ -17,7 +17,35 @@ import {
   pinMessageService,
   unpinMessageService,
   getPinnedMessagesByChannelIdService,
+  getMessageRepliesService,
 } from "./message.service.js";
+import ChannelMember from "@features/chat/member/channelMember.models.js";
+import {
+  emitToChannel,
+  emitToChannelAndUsers,
+  SOCKET_EVENTS,
+} from "../../../realtime/websocket.events.js";
+
+const broadcastChannelEvent = async (req, channelId, event, payload) => {
+  try {
+    if (req.channel?.type === "DM") {
+      const members = await ChannelMember.find({
+        channelId,
+        isRemoved: false,
+      })
+        .select("userId")
+        .lean();
+
+      const userIds = members.map((member) => member.userId);
+      emitToChannelAndUsers(channelId, userIds, event, payload);
+      return;
+    }
+
+    emitToChannel(channelId, event, payload);
+  } catch (error) {
+    logger.warn(`Failed to emit ${event} event: ${error.message}`);
+  }
+};
 
 // ============================================================
 // CREATE MESSAGE
@@ -26,9 +54,9 @@ import {
 export const createMessageController = asyncHandler(async (req, res) => {
   const channelId = req.params.channelId;
   const senderId = req.user.userId;
-  const { content, type, parentId } = req.body;
+  const { content = "", type = "TEXT" } = req.body;
 
-  if (!content || content.trim() === "") {
+  if (type === "TEXT" && !content.trim()) {
     throw new apiError(400, "Message content cannot be empty");
   }
 
@@ -37,14 +65,18 @@ export const createMessageController = asyncHandler(async (req, res) => {
     senderId,
     content,
     type,
-    parentId,
   );
+
+  await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGE_CREATED, {
+    channelId,
+    message: newMessage,
+  });
 
   logger.info(`Message created in channel ${channelId} by user ${senderId}`);
 
   res
     .status(201)
-    .json(new apiResponse(true, "Message created successfully", newMessage));
+    .json(new apiResponse(201, newMessage, "Message created successfully"));
 });
 
 // ============================================================
@@ -65,7 +97,7 @@ export const getMessagesByChannelIdController = asyncHandler(
 
     res
       .status(200)
-      .json(new apiResponse(true, "Messages retrieved successfully", messages));
+      .json(new apiResponse(200, messages, "Messages retrieved successfully"));
   },
 );
 
@@ -82,14 +114,23 @@ export const deleteMessageController = asyncHandler(async (req, res) => {
     channelId,
     messageId,
     userId,
+    req.permission,
+    req.membership?.role === "OWNER",
   );
+
+  await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGE_DELETED, {
+    channelId,
+    messageId,
+    parentId: deletedMessage.parentId ?? null,
+    message: deletedMessage,
+  });
 
   logger.info(`Message ${messageId} deleted by user ${userId}`);
 
   res
     .status(200)
     .json(
-      new apiResponse(true, "Message deleted successfully", deletedMessage),
+      new apiResponse(200, deletedMessage, "Message deleted successfully"),
     );
 });
 
@@ -114,11 +155,16 @@ export const editMessageController = asyncHandler(async (req, res) => {
     content,
   );
 
+  await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGE_UPDATED, {
+    channelId,
+    message: updatedMessage,
+  });
+
   logger.info(`Message ${messageId} edited by user ${userId}`);
 
   res
     .status(200)
-    .json(new apiResponse(true, "Message edited successfully", updatedMessage));
+    .json(new apiResponse(200, updatedMessage, "Message edited successfully"));
 });
 
 // ============================================================
@@ -135,7 +181,7 @@ export const getMessageByIdController = asyncHandler(async (req, res) => {
 
   res
     .status(200)
-    .json(new apiResponse(true, "Message retrieved successfully", message));
+    .json(new apiResponse(200, message, "Message retrieved successfully"));
 });
 
 // ============================================================
@@ -155,17 +201,25 @@ export const bulkDeleteMessagesController = asyncHandler(async (req, res) => {
     req.membership?.role === "OWNER",
   );
 
+  await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGES_DELETED, {
+    channelId,
+    messageIds,
+    deletedCount: result.modifiedCount,
+  });
+
   logger.info(
     `Bulk deleted ${result.modifiedCount} messages in channel ${channelId} by user ${userId}`,
   );
 
-  res
-    .status(200)
-    .json(
-      new apiResponse(true, "Messages deleted successfully", {
+  res.status(200).json(
+    new apiResponse(
+      200,
+      {
         deletedCount: result.modifiedCount,
-      }),
-    );
+      },
+      "Messages deleted successfully",
+    ),
+  );
 });
 
 // ============================================================
@@ -180,13 +234,15 @@ export const countMessagesByChannelIdController = asyncHandler(
 
     logger.info(`Counted messages in channel ${channelId}`);
 
-    res
-      .status(200)
-      .json(
-        new apiResponse(true, "Message count retrieved successfully", {
+    res.status(200).json(
+      new apiResponse(
+        200,
+        {
           count,
-        }),
-      );
+        },
+        "Message count retrieved successfully",
+      ),
+    );
   },
 );
 
@@ -217,10 +273,14 @@ export const searchMessagesInChannelController = asyncHandler(
     );
 
     res.status(200).json(
-      new apiResponse(true, "Messages searched successfully", {
-        messages,
-        nextCursor,
-      }),
+      new apiResponse(
+        200,
+        {
+          messages,
+          nextCursor,
+        },
+        "Messages searched successfully",
+      ),
     );
   },
 );
@@ -240,7 +300,7 @@ export const pinMessageController = asyncHandler(async (req, res) => {
 
   res
     .status(200)
-    .json(new apiResponse(true, "Message pinned successfully", pinnedChannel));
+    .json(new apiResponse(200, pinnedChannel, "Message pinned successfully"));
 });
 
 // ============================================================
@@ -263,7 +323,7 @@ export const unpinMessageController = asyncHandler(async (req, res) => {
   res
     .status(200)
     .json(
-      new apiResponse(true, "Message unpinned successfully", unpinnedChannel),
+      new apiResponse(200, unpinnedChannel, "Message unpinned successfully"),
     );
 });
 
@@ -283,10 +343,59 @@ export const getPinnedMessagesByChannelIdController = asyncHandler(
       .status(200)
       .json(
         new apiResponse(
-          true,
-          "Pinned messages retrieved successfully",
+          200,
           pinnedMessages,
+          "Pinned messages retrieved successfully",
         ),
       );
   },
 );
+
+// ============================================================
+// CREATE THREAD REPLY
+// ============================================================
+
+export const createReplyController = asyncHandler(async (req, res) => {
+  const { channelId, messageId } = req.params;
+  const senderId = req.user.userId;
+  const { content, type } = req.body;
+
+  const reply = await createMessageService(
+    channelId,
+    senderId,
+    content,
+    type,
+    messageId,
+  );
+
+  await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGE_CREATED, {
+    channelId,
+    message: reply,
+  });
+
+  res
+    .status(201)
+    .json(new apiResponse(201, reply, "Reply created successfully"));
+});
+
+// ============================================================
+// GET MESSAGE REPLIES (ALIAS FOR GET THREAD REPLIES)
+// ============================================================
+export const getMessageRepliesController = asyncHandler(async (req, res) => {
+  const { channelId, messageId } = req.params;
+  const limit = parseInt(req.query.limit, 10) || 50;
+  const cursor = req.query.cursor ? JSON.parse(req.query.cursor) : null;
+
+  const result = await getMessageRepliesService(
+    channelId,
+    messageId,
+    limit,
+    cursor,
+  );
+
+  res
+    .status(200)
+    .json(
+      new apiResponse(200, result, "Message replies retrieved successfully"),
+    );
+});

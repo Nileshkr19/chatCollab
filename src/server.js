@@ -10,6 +10,7 @@ import { prisma } from "./config/connectPostgres.js";
 import { getRedis } from "./config/connectRedis.js";
 import { initializeRateLimiters } from "./middleware/rateLimitter.middleware.js";
 import { initWebSocketServer } from "./realtime/websocket.server.js";
+import { startAttachmentCleanupWorker } from "./features/chat/messageAttachment/messageAttachment.cleanup.js";
 
 const PORT = process.env.PORT || 3000;
 let isShuttingDown = false;
@@ -63,8 +64,13 @@ const startServer = async () => {
     initWebSocketServer(httpServer);
     logger.info("WebSocket server initialized");
 
+    // Start the attachment cleanup worker
+    const stopAttachmentCleanupWorker = startAttachmentCleanupWorker();
+    logger.info("Attachment cleanup worker started");
+
     const server = httpServer.listen(PORT, () => {
       logger.info(`Server is running on port ${PORT}`);
+      console.log(`http://localhost:${PORT}`);
     });
 
     // time taken to start server
@@ -87,6 +93,11 @@ const startServer = async () => {
       });
 
       try {
+
+        // Stop the attachment cleanup worker
+        await stopAttachmentCleanupWorker();
+        logger.info("Attachment cleanup worker stopped");
+
         // 2. Close DBs
         await mongoose.connection.close();
         logger.info("MongoDB connection closed");

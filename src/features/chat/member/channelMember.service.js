@@ -2,6 +2,7 @@ import ChannelMember from "./channelMember.models.js";
 import logger from "@utils/logger.js";
 import Channel from "../channel/channel.models.js";
 import { getActiveWorkspaceMembership } from "../../workspace/workspace-access.service.js";
+import { revokeChannelAccess } from "../../../realtime/websocket.access.js";
 
 // Self action check to prevent users from performing actions on themselves
 const selfActionCheck = (actionBy, targetUserId) => {
@@ -19,6 +20,31 @@ const channelMemberExists = async (channelId, targetUserId) => {
     userId: targetUserId,
   }).lean();
   return channelMember;
+};
+
+const assertGroupChannel = async (channelId) => {
+  const channel = await Channel.findOne({
+    _id: channelId,
+    isRemoved: false,
+  })
+    .select("_id type")
+    .lean();
+
+  if (!channel) {
+    const error = new Error("Channel not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (channel.type === "DM") {
+    const error = new Error(
+      "This operation is not supported for direct message conversations",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return channel;
 };
 
 export const addChannelMemberService = async (
@@ -50,6 +76,14 @@ export const addChannelMemberService = async (
   if (channel.isPrivate) {
     const error = new Error(
       "Cannot add members to a private channel. Please send an invitation instead.",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (channel.type === "DM") {
+    const error = new Error(
+      "Cannot add members to a direct message conversation",
     );
     error.statusCode = 400;
     throw error;
@@ -127,6 +161,7 @@ export const removeChannelMemberService = async (
   }
 
   selfActionCheck(removedBy, targetUserId);
+  await assertGroupChannel(channelId);
 
   const channelMember = await channelMemberExists(channelId, targetUserId);
   if (!channelMember || channelMember.isRemoved) {
@@ -166,6 +201,8 @@ export const removeChannelMemberService = async (
     Channel.findByIdAndUpdate(channelId, { $inc: { memberCount: -1 } }),
   ]);
 
+  await revokeChannelAccess(targetUserId, channelId);
+
   logger.info(
     `User ${targetUserId} removed from channel ${channelId} by user ${removedBy}`,
   );
@@ -191,6 +228,7 @@ export const updateChannelMemberRoleService = async (
   }
 
   selfActionCheck(updatedBy, targetUserId);
+  await assertGroupChannel(channelId);
 
   const channelMember = await channelMemberExists(channelId, targetUserId);
 
@@ -241,6 +279,7 @@ export const transferChannelOwnershipService = async (
   }
 
   selfActionCheck(transferedBy, newOwnerId);
+  await assertGroupChannel(channelId);
 
   const channelMember = await channelMemberExists(channelId, newOwnerId);
 
@@ -297,6 +336,8 @@ export const leaveChannelService = async (
   channelMembership,
   userId,
 ) => {
+  await assertGroupChannel(channelId);
+
   if (channelMembership.role === "ADMIN") {
     const adminCount = await ChannelMember.countDocuments({
       channelId,
@@ -333,6 +374,8 @@ export const leaveChannelService = async (
   }
 
   await Channel.findByIdAndUpdate(channelId, { $inc: { memberCount: -1 } });
+
+  await revokeChannelAccess(userId, channelId);
 
   logger.info(`User ${userId} left channel ${channelId}`);
 

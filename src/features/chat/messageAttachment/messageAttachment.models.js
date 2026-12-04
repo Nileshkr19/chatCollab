@@ -49,6 +49,39 @@ const messageAttachmentSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    uploadStatus: {
+      type: String,
+      enum: ["UPLOADING", "READY", "FAILED"],
+      default: "READY",
+      index: true,
+    },
+    uploadLeaseExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    storageCleanupStatus: {
+      type: String,
+      enum: ["NOT_REQUIRED", "PENDING", "PROCESSING", "COMPLETED"],
+      default: "NOT_REQUIRED",
+      index: true,
+    },
+    cleanupClaimedBy: {
+      type: String,
+      default: null,
+    },
+    cleanupLeaseExpiresAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+    cleanupAttempts: {
+      type: Number,
+      default: 0,
+    },
+    cleanupLastError: {
+      type: String,
+      default: null,
+    },
     expiresAt: {
       type: Date,
       default: null,
@@ -70,6 +103,21 @@ messageAttachmentSchema.index({ channelId: 1 });
 messageAttachmentSchema.index({ workspaceId: 1 });
 messageAttachmentSchema.index({ uploadedBy: 1 });
 messageAttachmentSchema.index({ expiresAt: 1 });
+
+messageAttachmentSchema.index(
+  { channelId: 1, createdAt: -1, _id: -1 },
+  {
+    partialFilterExpression: {
+      isDeleted: false,
+    },
+  },
+);
+messageAttachmentSchema.index({
+  isDeleted: 1,
+  storageCleanupStatus: 1,
+  cleanupLeaseExpiresAt: 1,
+  createdAt: 1,
+});
 
 const MessageAttachment = mongoose.model(
   "MessageAttachment",

@@ -19,6 +19,13 @@ export const createChannelInvitation = async (
   if (!channel) {
     throw new Error("Channel not found");
   }
+  if (channel.type === "DM") {
+    const error = new Error(
+      "Invitations cannot be sent for direct message conversations",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
   if (!channel.isPrivate) {
     const error = new Error(
       "Invitations can only be sent for private channels",
@@ -89,6 +96,19 @@ export const acceptChannelInvitation = async (invitationId, userId) => {
   if (invitation.status === "pending" && invitation.expiresAt < new Date()) {
     const error = new Error("Invitation has expired");
     error.statusCode = 410;
+    throw error;
+  }
+
+  const workspaceMembership = await getActiveWorkspaceMembership(
+    invitation.workspaceId,
+    userId,
+  );
+
+  if (!workspaceMembership) {
+    const error = new Error(
+      "You are no longer an active member of this workspace",
+    );
+    error.statusCode = 403;
     throw error;
   }
 

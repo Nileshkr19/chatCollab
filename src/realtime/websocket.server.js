@@ -1,6 +1,9 @@
 import { Server } from "socket.io";
 import { authenticateWebSocket } from "./websocket.auth.js";
 import { registerWebSocketHandlers } from "./websocket.handlers.js";
+import { registerPresence, unregisterPresence } from "./websocket.presence.js";
+import logger from "../utils/logger.js";
+import { userRoom } from "./websocket.rooms.js";
 
 let io;
 
@@ -16,11 +19,22 @@ export const initWebSocketServer = (httpServer) => {
 
   io.on("connection", (socket) => {
     console.log("A user connected:", socket.id);
+
+    socket.join(userRoom(socket.user.userId));
+
     registerWebSocketHandlers(socket);
+
+    registerPresence(socket, io).catch((error) => {
+      logger.error("Failed to register WebSocket presence:", error);
+    });
 
     socket.on("disconnect", (reason) => {
       console.log("A user disconnected:", socket.id);
       console.log("Reason:", reason);
+
+      unregisterPresence(socket, io).catch((error) => {
+        logger.error("Failed to unregister WebSocket presence:", error);
+      });
     });
   });
 

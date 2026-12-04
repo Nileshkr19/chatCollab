@@ -30,7 +30,7 @@ const attachmentPermissionsSchema = new mongoose.Schema(
 const channelMemberPermissionsSchema = new mongoose.Schema(
   {
     invite: { type: Boolean, default: false },
-    remove: { type: Boolean, default: false },
+    canRemove: { type: Boolean, default: false },
     manageRoles: { type: Boolean, default: false },
   },
   permissionGroupOptions,

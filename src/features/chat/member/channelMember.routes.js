@@ -2,11 +2,14 @@ import express from "express";
 import {
   checkChannelMembership,
   checkWorkspaceMembership,
-  isChannelAdminOrManager,
   checkChannelNotArchived,
   checkChannelNotRemoved,
+  checkGroupChannel,
 } from "../chat.middleware.js";
+
+import { checkPermission } from "@common/permission/permission.middleware.js";
 import { validate } from "@middleware/validate.middleware.js";
+
 import {
   addChannelMemberController,
   removeChannelMemberController,
@@ -14,6 +17,7 @@ import {
   transferChannelOwnershipController,
   leaveChannelController,
 } from "./channelMember.controller.js";
+
 import {
   addChannelMemberSchema,
   removeChannelMemberSchema,
@@ -23,56 +27,52 @@ import {
 
 const router = express.Router({ mergeParams: true });
 
-router.post(
-  "/",
+const groupMemberAccess = [
   checkWorkspaceMembership,
+  checkChannelMembership,
   checkChannelNotRemoved,
   checkChannelNotArchived,
-  checkChannelMembership,
-  isChannelAdminOrManager,
-  validate(addChannelMemberSchema),
+  checkGroupChannel,
+];
+
+router.post(
+  "/",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.invite"),
+  validate({ body: addChannelMemberSchema }),
   addChannelMemberController,
 );
 
 router.delete(
-  "/:channelMemberId",
-  checkWorkspaceMembership,
-  checkChannelNotRemoved,
-  checkChannelNotArchived,
-  checkChannelMembership,
-  isChannelAdminOrManager,
-  validate(removeChannelMemberSchema),
+  "/",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.canRemove"),
+  validate({ body: removeChannelMemberSchema }),
   removeChannelMemberController,
 );
 
 router.patch(
-  "/:channelMemberId/role",
-  checkWorkspaceMembership,
-  checkChannelNotRemoved,
-  checkChannelNotArchived,
-  checkChannelMembership,
-  isChannelAdminOrManager,
-  validate(updateChannelMemberRoleSchema),
+  "/role",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.manageRoles"),
+  validate({ body: updateChannelMemberRoleSchema }),
   updateChannelMemberRoleController,
 );
 
-router.patch(
+router.post(
   "/transfer-ownership",
-  checkWorkspaceMembership,
-  checkChannelNotRemoved,
-  checkChannelNotArchived,
-  checkChannelMembership,
-  isChannelAdminOrManager,
-  validate(transferChannelOwnershipSchema),
+  ...groupMemberAccess,
+  checkPermission("channelMembers.manageRoles"),
+  validate({ body: transferChannelOwnershipSchema }),
   transferChannelOwnershipController,
 );
 
 router.post(
-  "/:channelMemberId/leave",
+  "/leave",
   checkWorkspaceMembership,
-  checkChannelNotRemoved,
-  checkChannelNotArchived,
   checkChannelMembership,
+  checkChannelNotRemoved,
+  checkGroupChannel,
   leaveChannelController,
 );
 

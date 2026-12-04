@@ -9,6 +9,7 @@ import messageAttachmentRoutes from "./messageAttachment/messageAttachment.route
 import reactionRoutes from "./reaction/reaction.routes.js";
 import readReceiptRoutes from "./readReceipts/readReceipts.routes.js";
 import userPresenceRoutes from "./userPresence/userPresence.routes.js";
+import directMessageRoutes from "./directMessage/directMessage.routes.js";
 
 const router = express.Router({ mergeParams: true });
 
@@ -56,10 +57,19 @@ router.use("/channels/:channelId/invitations", channelInvitationRoutes);
 router.use("/channels/:channelId/attachments", messageAttachmentRoutes);
 
 /**
+ * Direct Message Routes
+ * Base: /workspaces/:workspaceId/dms
+ */
+router.use("/dms", directMessageRoutes);
+
+/**
  * Reaction Routes
  * Base: /workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions
  */
-router.use("/channels/:channelId/messages/:messageId/reactions", reactionRoutes);
+router.use(
+  "/channels/:channelId/messages/:messageId/reactions",
+  reactionRoutes,
+);
 
 /**
  * Read Receipt Routes

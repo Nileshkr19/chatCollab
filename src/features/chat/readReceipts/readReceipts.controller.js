@@ -8,12 +8,25 @@ import {
   updateLastReadMessage,
   getChannelReadStatus,
 } from "./readReceipts.service.js";
+import {
+  emitToChannel,
+  SOCKET_EVENTS,
+} from "../../../realtime/websocket.events.js";
 
 export const createReadReceiptController = asyncHandler(async (req, res) => {
   const { channelId } = req.params;
   const userId = req.user.userId;
 
-  const readReceipt = await createReadReceipt(channelId, userId);
+  const { readReceipt, created } = await createReadReceipt(channelId, userId);
+
+  if (created) {
+    emitToChannel(channelId, SOCKET_EVENTS.READ_RECEIPT_CREATED, {
+      channelId,
+      userId,
+      lastReadMessageId: readReceipt.lastReadMessageId,
+      lastReadAt: readReceipt.lastReadAt,
+    });
+  }
 
   return res
     .status(200)
@@ -74,23 +87,26 @@ export const getUnreadCountController = asyncHandler(async (req, res) => {
     );
 });
 
+
 export const updateLastReadMessageController = asyncHandler(
   async (req, res) => {
     const { channelId, messageId } = req.params;
     const userId = req.user.userId;
 
-    const updatedReadReceipt = await updateLastReadMessage(
+    const { readReceipt, updated } = await updateLastReadMessage(
       channelId,
       userId,
       messageId,
     );
 
-    if (!updatedReadReceipt) {
-      return res
-        .status(404)
-        .json(
-          new apiResponse(404, null, "Message not found or has been deleted"),
-        );
+    // Emit only when the read position actually advances.
+    if (updated) {
+      emitToChannel(channelId, SOCKET_EVENTS.READ_RECEIPT_UPDATED, {
+        channelId,
+        userId,
+        lastReadMessageId: readReceipt.lastReadMessageId,
+        lastReadAt: readReceipt.lastReadAt,
+      });
     }
 
     return res
@@ -98,12 +114,15 @@ export const updateLastReadMessageController = asyncHandler(
       .json(
         new apiResponse(
           200,
-          updatedReadReceipt,
-          "Last read message updated successfully",
+          readReceipt,
+          updated
+            ? "Last read message updated successfully"
+            : "Read position is already up to date",
         ),
       );
   },
 );
+
 
 export const deleteReadReceiptController = asyncHandler(async (req, res) => {
   const { channelId } = req.params;

@@ -94,6 +94,20 @@ export const checkChannelMembership = asyncHandler(async (req, res, next) => {
     throw new apiError(404, "Channel not found");
   }
 
+  if (channel.type === "DM") {
+    if (!channelMember) {
+      throw new apiError(
+        403,
+        "You are not a participant in this direct message",
+      );
+    }
+
+    req.channel = channel;
+    req.channelMembership = channelMember;
+
+    return next();
+  }
+
   // 4. Workspace OWNER can access every channel.
   if (workspaceMembership.role === "OWNER") {
     req.channel = channel;
@@ -169,10 +183,7 @@ export const isChannelAdminOrManager = asyncHandler(async (req, res, next) => {
   next();
 });
 
-// ============= Deprecated Role Check =============
-
 /**
- * @deprecated
  * Use isWorkspaceOwnerOrManager or isChannelAdminOrManager separately.
  */
 export const isManagerOrChannelAdmin = asyncHandler(async (req, res, next) => {
@@ -225,6 +236,21 @@ export const checkChannelNotRemoved = asyncHandler(async (req, res, next) => {
 
   if (!channel || channel.isRemoved) {
     throw new apiError(404, "Channel not found");
+  }
+
+  next();
+});
+
+export const checkGroupChannel = asyncHandler(async (req, res, next) => {
+  if (!req.channel) {
+    throw new apiError(404, "Channel not found");
+  }
+
+  if (req.channel.type !== "GROUP") {
+    throw new apiError(
+      400,
+      "This operation is not supported for direct messages",
+    );
   }
 
   next();

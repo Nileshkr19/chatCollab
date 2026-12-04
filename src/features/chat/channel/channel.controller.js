@@ -35,7 +35,7 @@ export const createChannelController = asyncHandler(async (req, res) => {
 
   res
     .status(201)
-    .json(new apiResponse(201, "Channel created successfully", channel));
+    .json(new apiResponse(201, channel, "Channel created successfully"));
 });
 
 export const getChannelController = asyncHandler(async (req, res) => {
@@ -49,20 +49,26 @@ export const getChannelController = asyncHandler(async (req, res) => {
 
   res
     .status(200)
-    .json(new apiResponse(200, "Channel retrieved successfully", channel));
+    .json(new apiResponse(200, channel, "Channel retrieved successfully"));
 });
 
 export const getWorkspaceChannelsController = asyncHandler(async (req, res) => {
   const workspaceId = req.params.workspaceId;
+  const userId = req.user.userId;
+  const workspaceRole = req.membership.role;
 
-  const channels = await getWorkspaceChannelsService(workspaceId);
+  const channels = await getWorkspaceChannelsService(
+    workspaceId,
+    userId,
+    workspaceRole,
+  );
   if (!channels) {
     throw new apiError(404, "Channels not found");
   }
 
   res
     .status(200)
-    .json(new apiResponse(200, "Channels retrieved successfully", channels));
+    .json(new apiResponse(200, channels, "Channels retrieved successfully"));
 });
 
 export const updateChannelController = asyncHandler(async (req, res) => {
@@ -83,7 +89,7 @@ export const updateChannelController = asyncHandler(async (req, res) => {
 
   res
     .status(200)
-    .json(new apiResponse(200, "Channel updated successfully", updatedChannel));
+    .json(new apiResponse(200, updatedChannel, "Channel updated successfully"));
 });
 
 export const deleteChannelController = asyncHandler(async (req, res) => {
@@ -98,7 +104,7 @@ export const deleteChannelController = asyncHandler(async (req, res) => {
 
   res
     .status(200)
-    .json(new apiResponse(200, "Channel deleted successfully", deletedChannel));
+    .json(new apiResponse(200, deletedChannel, "Channel deleted successfully"));
 });
 
 export const archiveChannelController = asyncHandler(async (req, res) => {
@@ -114,7 +120,7 @@ export const archiveChannelController = asyncHandler(async (req, res) => {
   res
     .status(200)
     .json(
-      new apiResponse(200, "Channel archived successfully", archivedChannel),
+      new apiResponse(200, archivedChannel, "Channel archived successfully"),
     );
 });
 
@@ -133,8 +139,8 @@ export const unArchiveChannelController = asyncHandler(async (req, res) => {
     .json(
       new apiResponse(
         200,
-        "Channel unarchived successfully",
         unArchivedChannel,
+        "Channel unarchived successfully",
       ),
     );
 });

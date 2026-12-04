@@ -1,18 +1,40 @@
+import mongoose from "mongoose";
 import ReadReceipt from "./readReceipts.models.js";
 import Message from "../message/message.models.js";
 import logger from "@utils/logger.js";
+import apiError from "@utils/apiError.js";
 
 export const createReadReceipt = async (channelId, userId) => {
-  const readReceipt = await ReadReceipt.findOneAndUpdate(
+  const result = await ReadReceipt.findOneAndUpdate(
     { channelId, userId },
-    { $setOnInsert: { channelId, userId } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+    {
+      $setOnInsert: {
+        channelId,
+        userId,
+      },
+    },
+    {
+      new: true,
+      upsert: true,
+      setDefaultsOnInsert: true,
+      includeResultMetadata: true,
+    },
   );
 
-  logger.info(
-    `Created new read receipt for user ${userId} in channel ${channelId}`,
-  );
-  return readReceipt;
+  const readReceipt = result.value;
+  const created = !result.lastErrorObject.updatedExisting;
+
+  if (created) {
+    logger.info(
+      `Created new read receipt for user ${userId} in channel ${channelId}`,
+    );
+  } else {
+    logger.info(
+      `Retrieved existing read receipt for user ${userId} in channel ${channelId}`,
+    );
+  }
+
+  return { readReceipt, created };
 };
 
 export const getReadReceipt = async (channelId, userId) => {
@@ -46,11 +68,16 @@ export const getUnreadCount = async (channelId, userId) => {
   return unreadCount;
 };
 
-export const incrementUnreadCount = async (channelId, userId) => {
+export const incrementUnreadCount = async (channelId, userId, session) => {
   const readReceipt = await ReadReceipt.findOneAndUpdate(
     { channelId, userId },
     { $inc: { unreadCount: 1 } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+    {
+      new: true,
+      upsert: true,
+      setDefaultsOnInsert: true,
+      session,
+    },
   );
 
   if (!readReceipt) {
@@ -63,6 +90,7 @@ export const incrementUnreadCount = async (channelId, userId) => {
   logger.info(
     `Incremented unread count for user ${userId} in channel ${channelId}. New unread count: ${readReceipt.unreadCount}`,
   );
+
   return readReceipt;
 };
 
@@ -100,42 +128,117 @@ export const deleteReadReceipt = async (channelId, userId) => {
   return deletedReadReceipt;
 };
 
+
 export const updateLastReadMessage = async (channelId, userId, messageId) => {
-  const message = await Message.findOne({
-    _id: messageId,
-    channelId,
-    isDeleted: false,
-  });
+  const session = await mongoose.startSession();
 
-  if (!message) {
-    logger.warn(
-      `No active message found with ID ${messageId} in channel ${channelId}`,
+  try {
+    let updatedReceipt;
+    let updated = false;
+
+    await session.withTransaction(async () => {
+      const message = await Message.findOne({
+        _id: messageId,
+        channelId,
+        isDeleted: false,
+      })
+        .select("_id createdAt")
+        .session(session)
+        .lean();
+
+      if (!message) {
+        throw new apiError(404, "Message not found in this channel");
+      }
+
+      const receipt = await ReadReceipt.findOneAndUpdate(
+        { channelId, userId },
+        {
+          $setOnInsert: { channelId, userId },
+        },
+        {
+          new: true,
+          upsert: true,
+          setDefaultsOnInsert: true,
+          session,
+        },
+      );
+
+      let currentMessage = null;
+
+      if (receipt.lastReadMessageId) {
+        currentMessage = await Message.findOne({
+          _id: receipt.lastReadMessageId,
+          channelId,
+        })
+          .select("_id createdAt")
+          .session(session)
+          .lean();
+      }
+
+      // Never move the read position backwards.
+      if (currentMessage) {
+        const targetTime = message.createdAt.getTime();
+        const currentTime = currentMessage.createdAt.getTime();
+
+        const isSameOrOlder =
+          targetTime < currentTime ||
+          (targetTime === currentTime &&
+            String(message._id) <= String(currentMessage._id));
+
+        if (isSameOrOlder) {
+          updatedReceipt = receipt;
+          return;
+        }
+      }
+
+      const unreadCount = await Message.countDocuments({
+        channelId,
+        isDeleted: false,
+        $or: [
+          { createdAt: { $gt: message.createdAt } },
+          {
+            createdAt: message.createdAt,
+            _id: { $gt: message._id },
+          },
+        ],
+      }).session(session);
+
+      updatedReceipt = await ReadReceipt.findOneAndUpdate(
+        { _id: receipt._id },
+        {
+          $set: {
+            lastReadMessageId: message._id,
+            lastReadAt: new Date(),
+            unreadCount,
+          },
+        },
+        {
+          new: true,
+          session,
+        },
+      );
+
+      updated = true;
+    });
+
+    logger.info(
+      `Updated read receipt for user ${userId} in channel ${channelId}`,
     );
-    return null;
-  }
 
-  const readReceipt = await ReadReceipt.findOneAndUpdate(
-    { channelId, userId },
-    {
-      lastReadMessageId: messageId,
-      lastReadAt: new Date(),
-      unreadCount: 0,
-    },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
-  );
-
-  if (!readReceipt) {
-    logger.warn(
-      `No read receipt found for user ${userId} in channel ${channelId} to update last read message`,
+    return {
+      readReceipt: updatedReceipt,
+      updated,
+    };
+  } catch (error) {
+    logger.error(
+      `Error updating read receipt for user ${userId}: ${error.message}`,
     );
-    return null;
+    throw error;
+  } finally {
+    await session.endSession();
   }
-
-  logger.info(
-    `Updated last read message for user ${userId} in channel ${channelId} to message ${messageId}`,
-  );
-  return readReceipt;
 };
+
 
 export const getChannelReadStatus = async (channelId) => {
   const readReceipts = await ReadReceipt.find({ channelId });
@@ -150,4 +253,4 @@ export const getChannelReadStatus = async (channelId) => {
     `Retrieved read status for channel ${channelId} with ${readStatus.length} entries`,
   );
   return readStatus;
-}; 
+};

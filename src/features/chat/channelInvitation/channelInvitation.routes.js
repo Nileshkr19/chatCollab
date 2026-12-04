@@ -1,5 +1,5 @@
-import validate from "@middleware/validate.middleware.js";
 import express from "express";
+import validate from "@middleware/validate.middleware.js";
 import {
   createChannelInvitationController,
   acceptChannelInvitationController,
@@ -13,11 +13,29 @@ import {
   invitationParamsSchema,
   invitationQuerySchema,
 } from "./channelInvitation.validation.js";
+import {
+  checkWorkspaceMembership,
+  checkChannelMembership,
+  checkChannelNotRemoved,
+  checkChannelNotArchived,
+  checkGroupChannel,
+} from "../chat.middleware.js";
+import { checkPermission } from "@common/permission/permission.middleware.js";
 
 const router = express.Router({ mergeParams: true });
 
+const invitationManagementAccess = [
+  checkWorkspaceMembership,
+  checkChannelMembership,
+  checkChannelNotRemoved,
+  checkChannelNotArchived,
+  checkGroupChannel,
+  checkPermission("channelMembers.invite"),
+];
+
 router.post(
   "/",
+  ...invitationManagementAccess,
   validate({
     params: createChannelInvitationParamsSchema,
     body: createChannelInvitationBodySchema,
@@ -27,33 +45,26 @@ router.post(
 
 router.post(
   "/:invitationId/accept",
-  validate({
-    params: invitationParamsSchema,
-  }),
+  validate({ params: invitationParamsSchema }),
   acceptChannelInvitationController,
 );
 
 router.post(
   "/:invitationId/reject",
-  validate({
-    params: invitationParamsSchema,
-  }),
+  validate({ params: invitationParamsSchema }),
   rejectChannelInvitationController,
 );
 
 router.post(
   "/:invitationId/revoke",
-  validate({
-    params: invitationParamsSchema,
-  }),
+  ...invitationManagementAccess,
+  validate({ params: invitationParamsSchema }),
   revokeChannelInvitationController,
 );
 
 router.get(
   "/",
-  validate({
-    query: invitationQuerySchema,
-  }),
+  validate({ query: invitationQuerySchema }),
   getUserInvitationsController,
 );
 

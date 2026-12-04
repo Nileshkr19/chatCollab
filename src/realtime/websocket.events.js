@@ -2,14 +2,17 @@ import { getIO } from "./websocket.server.js";
 import { workspaceRoom, channelRoom, userRoom } from "./websocket.rooms.js";
 
 export const SOCKET_EVENTS = {
+  DM_CREATED: "dm:created",
   MESSAGE_CREATED: "message:created",
   MESSAGE_UPDATED: "message:updated",
   MESSAGE_DELETED: "message:deleted",
+  MESSAGES_DELETED: "messages:deleted",
   TYPING_STARTED: "typing:started",
   TYPING_STOPPED: "typing:stopped",
   REACTION_ADDED: "reaction:added",
   REACTION_REMOVED: "reaction:removed",
   PRESENCE_UPDATED: "presence:updated",
+  READ_RECEIPT_CREATED: "read_receipt:created",
   READ_RECEIPT_UPDATED: "read_receipt:updated",
   NOTIFICATION_CREATED: "notification:created",
   TASK_UPDATED: "task:updated",
@@ -31,4 +34,15 @@ export const emitToUser = (userId, event, data) => {
   const io = getIO();
   const room = userRoom(userId);
   io.to(room).emit(event, data);
+};
+
+export const emitToChannelAndUsers = (channelId, userIds, event, data) => {
+  const io = getIO();
+  let target = io.to(channelRoom(channelId));
+
+  for (const userId of userIds) {
+    target = target.to(userRoom(userId));
+  }
+
+  target.emit(event, data);
 };
