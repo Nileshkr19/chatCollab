@@ -128,11 +128,13 @@ export const deleteReadReceipt = async (channelId, userId) => {
   return deletedReadReceipt;
 };
 
+
 export const updateLastReadMessage = async (channelId, userId, messageId) => {
   const session = await mongoose.startSession();
 
   try {
     let updatedReceipt;
+    let updated = false;
 
     await session.withTransaction(async () => {
       const message = await Message.findOne({
@@ -151,10 +153,7 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
       const receipt = await ReadReceipt.findOneAndUpdate(
         { channelId, userId },
         {
-          $setOnInsert: {
-            channelId,
-            userId,
-          },
+          $setOnInsert: { channelId, userId },
         },
         {
           new: true,
@@ -167,7 +166,6 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
       let currentMessage = null;
 
       if (receipt.lastReadMessageId) {
-        // Include deleted messages because their original position matters.
         currentMessage = await Message.findOne({
           _id: receipt.lastReadMessageId,
           channelId,
@@ -193,7 +191,6 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
         }
       }
 
-      // Count active messages strictly after the acknowledged position.
       const unreadCount = await Message.countDocuments({
         channelId,
         isDeleted: false,
@@ -220,13 +217,18 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
           session,
         },
       );
+
+      updated = true;
     });
 
     logger.info(
       `Updated read receipt for user ${userId} in channel ${channelId}`,
     );
 
-    return updatedReceipt;
+    return {
+      readReceipt: updatedReceipt,
+      updated,
+    };
   } catch (error) {
     logger.error(
       `Error updating read receipt for user ${userId}: ${error.message}`,
@@ -236,6 +238,7 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
     await session.endSession();
   }
 };
+
 
 export const getChannelReadStatus = async (channelId) => {
   const readReceipts = await ReadReceipt.find({ channelId });

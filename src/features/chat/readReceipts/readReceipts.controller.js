@@ -8,8 +8,10 @@ import {
   updateLastReadMessage,
   getChannelReadStatus,
 } from "./readReceipts.service.js";
-import { getIO } from "../../../realtime/websocket.server.js";
-import { channelRoom } from "../../../realtime/websocket.rooms.js";
+import {
+  emitToChannel,
+  SOCKET_EVENTS,
+} from "../../../realtime/websocket.events.js";
 
 export const createReadReceiptController = asyncHandler(async (req, res) => {
   const { channelId } = req.params;
@@ -18,7 +20,7 @@ export const createReadReceiptController = asyncHandler(async (req, res) => {
   const { readReceipt, created } = await createReadReceipt(channelId, userId);
 
   if (created) {
-    getIO().to(channelRoom(channelId)).emit("readReceiptCreated", {
+    emitToChannel(channelId, SOCKET_EVENTS.READ_RECEIPT_CREATED, {
       channelId,
       userId,
       lastReadMessageId: readReceipt.lastReadMessageId,
@@ -85,43 +87,42 @@ export const getUnreadCountController = asyncHandler(async (req, res) => {
     );
 });
 
+
 export const updateLastReadMessageController = asyncHandler(
   async (req, res) => {
     const { channelId, messageId } = req.params;
     const userId = req.user.userId;
 
-    const updatedReadReceipt = await updateLastReadMessage(
+    const { readReceipt, updated } = await updateLastReadMessage(
       channelId,
       userId,
       messageId,
     );
 
-    if (!updatedReadReceipt) {
-      return res
-        .status(404)
-        .json(
-          new apiResponse(404, null, "Message not found or has been deleted"),
-        );
+    // Emit only when the read position actually advances.
+    if (updated) {
+      emitToChannel(channelId, SOCKET_EVENTS.READ_RECEIPT_UPDATED, {
+        channelId,
+        userId,
+        lastReadMessageId: readReceipt.lastReadMessageId,
+        lastReadAt: readReceipt.lastReadAt,
+      });
     }
-
-    getIO().to(channelRoom(channelId)).emit("lastReadMessageUpdated", {
-      channelId,
-      userId,
-      lastReadMessageId: updatedReadReceipt.lastReadMessageId,
-      lastReadAt: updatedReadReceipt.lastReadAt,
-    });
 
     return res
       .status(200)
       .json(
         new apiResponse(
           200,
-          updatedReadReceipt,
-          "Last read message updated successfully",
+          readReceipt,
+          updated
+            ? "Last read message updated successfully"
+            : "Read position is already up to date",
         ),
       );
   },
 );
+
 
 export const deleteReadReceiptController = asyncHandler(async (req, res) => {
   const { channelId } = req.params;

@@ -7,13 +7,28 @@ import {
   getReactionsForMessageService,
   getReactionsByEmojiService,
 } from "./reaction.service.js";
+import {
+  emitToChannel,
+  SOCKET_EVENTS,
+} from "../../../realtime/websocket.events.js";
 
 export const addReactionController = asyncHandler(async (req, res) => {
   const { emoji } = req.body;
   const { channelId, messageId } = req.params;
   const userId = req.user.userId;
 
-  const reaction = await addReactionService(channelId, messageId, userId, emoji);
+  const reaction = await addReactionService(
+    channelId,
+    messageId,
+    userId,
+    emoji,
+  );
+
+  emitToChannel(channelId, SOCKET_EVENTS.REACTION_ADDED, {
+    channelId,
+    messageId,
+    reaction,
+  });
 
   return res
     .status(201)
@@ -25,13 +40,23 @@ export const removeReactionController = asyncHandler(async (req, res) => {
   const { messageId } = req.params;
   const userId = req.user.userId;
 
-  await removeReactionService(messageId, userId, emoji);
+  const reaction = await removeReactionService(
+    channelId,
+    messageId,
+    userId,
+    emoji,
+  );
+
+  emitToChannel(channelId, SOCKET_EVENTS.REACTION_REMOVED, {
+    channelId,
+    messageId,
+    reaction,
+  });
 
   return res
     .status(200)
     .json(new apiResponse(200, null, "Reaction removed successfully"));
 });
-
 
 export const removeAllReactionsController = asyncHandler(async (req, res) => {
   const { messageId } = req.params;
@@ -42,7 +67,6 @@ export const removeAllReactionsController = asyncHandler(async (req, res) => {
     .status(200)
     .json(new apiResponse(200, result, "All reactions removed successfully"));
 });
-
 
 export const getReactionsForMessageController = asyncHandler(
   async (req, res) => {

@@ -19,6 +19,7 @@ import {
   getPinnedMessagesByChannelIdService,
   getMessageRepliesService,
 } from "./message.service.js";
+import { emitToChannel, SOCKET_EVENTS } from "../../../realtime/websocket.events.js";
 
 // ============================================================
 // CREATE MESSAGE
@@ -39,6 +40,11 @@ export const createMessageController = asyncHandler(async (req, res) => {
     content,
     type,
   );
+
+  emitToChannel(channelId, SOCKET_EVENTS.MESSAGE_CREATED, {
+    channelId,
+    message: newMessage,
+  });
 
   logger.info(`Message created in channel ${channelId} by user ${senderId}`);
 
@@ -86,6 +92,13 @@ export const deleteMessageController = asyncHandler(async (req, res) => {
     req.membership?.role === "OWNER",
   );
 
+  emitToChannel(channelId, SOCKET_EVENTS.MESSAGE_DELETED, {
+    channelId,
+    messageId,
+    parentId: deletedMessage.parentId ?? null,
+    message: deletedMessage,
+  });
+
   logger.info(`Message ${messageId} deleted by user ${userId}`);
 
   res
@@ -115,6 +128,11 @@ export const editMessageController = asyncHandler(async (req, res) => {
     userId,
     content,
   );
+
+  emitToChannel(channelId, SOCKET_EVENTS.MESSAGE_UPDATED, {
+    channelId,
+    message: updatedMessage,
+  });
 
   logger.info(`Message ${messageId} edited by user ${userId}`);
 
@@ -156,6 +174,12 @@ export const bulkDeleteMessagesController = asyncHandler(async (req, res) => {
     req.permission,
     req.membership?.role === "OWNER",
   );
+
+  emitToChannel(channelId, SOCKET_EVENTS.MESSAGES_DELETED, {
+    channelId,
+    messageIds,
+    deletedCount: result.modifiedCount,
+  });
 
   logger.info(
     `Bulk deleted ${result.modifiedCount} messages in channel ${channelId} by user ${userId}`,
@@ -305,6 +329,11 @@ export const createReplyController = asyncHandler(async (req, res) => {
     type,
     messageId,
   );
+
+  emitToChannel(channelId, SOCKET_EVENTS.MESSAGE_CREATED, {
+    channelId,
+    message: reply,
+  });
 
   res
     .status(201)
