@@ -79,8 +79,9 @@ router.patch(
 router.delete(
   "/:channelId",
   checkWorkspaceMembership,
-  isWorkspaceOwnerOrManager,
   checkChannelNotRemoved,
+  checkChannelMembership,
+  isWorkspaceOwnerOrManager,
   deleteChannelController,
 );
 

@@ -8,7 +8,7 @@ export const canAccessChannel = async (userId, channelId) => {
     isRemoved: false,
     isArchived: false,
   })
-    .select("_id workspaceId isPrivate")
+    .select("_id workspaceId isPrivate type")
     .lean();
 
   if (!channel) {
@@ -22,6 +22,16 @@ export const canAccessChannel = async (userId, channelId) => {
 
   if (!workspaceMembership) {
     return false;
+  }
+
+  if (channel.type === "DM") {
+    return Boolean(
+      await ChannelMember.exists({
+        channelId,
+        userId,
+        isRemoved: false,
+      }),
+    );
   }
 
   if (workspaceMembership.role === "OWNER") {

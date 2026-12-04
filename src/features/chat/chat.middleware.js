@@ -94,6 +94,20 @@ export const checkChannelMembership = asyncHandler(async (req, res, next) => {
     throw new apiError(404, "Channel not found");
   }
 
+  if (channel.type === "DM") {
+    if (!channelMember) {
+      throw new apiError(
+        403,
+        "You are not a participant in this direct message",
+      );
+    }
+
+    req.channel = channel;
+    req.channelMembership = channelMember;
+
+    return next();
+  }
+
   // 4. Workspace OWNER can access every channel.
   if (workspaceMembership.role === "OWNER") {
     req.channel = channel;
