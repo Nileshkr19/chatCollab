@@ -58,9 +58,9 @@ router.use("/channels/:channelId/attachments", messageAttachmentRoutes);
 
 /**
  * Direct Message Routes
- * Base: /workspaces/:workspaceId/dm
+ * Base: /workspaces/:workspaceId/dms
  */
-router.use("/dm", directMessageRoutes);
+router.use("/dms", directMessageRoutes);
 
 /**
  * Reaction Routes

@@ -126,6 +126,7 @@ export const getWorkspaceChannelsService = async (
   try {
     const baseFilter = {
       workspaceId,
+      type: "GROUP",
       isArchived: false,
       isRemoved: false,
     };

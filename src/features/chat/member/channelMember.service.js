@@ -56,6 +56,14 @@ export const addChannelMemberService = async (
     throw error;
   }
 
+  if (channel.type === "DM") {
+    const error = new Error(
+      "Cannot add members to a direct message conversation",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
   selfActionCheck(addedBy, targetUserId);
 
   const existingMember = await channelMemberExists(channelId, targetUserId);
