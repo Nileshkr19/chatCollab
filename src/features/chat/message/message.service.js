@@ -160,20 +160,20 @@ export const createMessageService = async (
         },
         { session },
       );
+      // Unread receipts are updated after the message transaction commits.
+      const members = await ChannelMember.find({
+        channelId,
+        isRemoved: false,
+        userId: { $ne: senderId },
+      })
+        .select("userId")
+        .session(session)
+        .lean();
+
+      for (const member of members) {
+        await incrementUnreadCount(channelId, member.userId, session);
+      }
     });
-
-    // Unread receipts are updated after the message transaction commits.
-    const members = await ChannelMember.find({
-      channelId,
-      isRemoved: false,
-      userId: { $ne: senderId },
-    }).select("userId")
-      .session(session)
-      .lean();
-
-    for (const member of members) {
-      await incrementUnreadCount(channelId, member.userId, session);
-    }
 
     logger.info(`Message created in channel ${channelId} by user ${senderId}`);
 

@@ -61,7 +61,7 @@ const messageAttachmentSchema = new mongoose.Schema(
     },
     storageCleanupStatus: {
       type: String,
-      enum: ["NOT_REQUIRED", "PENDING", "COMPLETED"],
+      enum: ["NOT_REQUIRED", "PENDING", "PROCESSING", "COMPLETED"],
       default: "NOT_REQUIRED",
       index: true,
     },
