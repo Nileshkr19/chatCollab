@@ -22,6 +22,31 @@ const channelMemberExists = async (channelId, targetUserId) => {
   return channelMember;
 };
 
+const assertGroupChannel = async (channelId) => {
+  const channel = await Channel.findOne({
+    _id: channelId,
+    isRemoved: false,
+  })
+    .select("_id type")
+    .lean();
+
+  if (!channel) {
+    const error = new Error("Channel not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (channel.type === "DM") {
+    const error = new Error(
+      "This operation is not supported for direct message conversations",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return channel;
+};
+
 export const addChannelMemberService = async (
   workspaceId,
   channelId,
@@ -136,6 +161,7 @@ export const removeChannelMemberService = async (
   }
 
   selfActionCheck(removedBy, targetUserId);
+  await assertGroupChannel(channelId);
 
   const channelMember = await channelMemberExists(channelId, targetUserId);
   if (!channelMember || channelMember.isRemoved) {
@@ -202,6 +228,7 @@ export const updateChannelMemberRoleService = async (
   }
 
   selfActionCheck(updatedBy, targetUserId);
+  await assertGroupChannel(channelId);
 
   const channelMember = await channelMemberExists(channelId, targetUserId);
 
@@ -252,6 +279,7 @@ export const transferChannelOwnershipService = async (
   }
 
   selfActionCheck(transferedBy, newOwnerId);
+  await assertGroupChannel(channelId);
 
   const channelMember = await channelMemberExists(channelId, newOwnerId);
 
@@ -308,6 +336,8 @@ export const leaveChannelService = async (
   channelMembership,
   userId,
 ) => {
+  await assertGroupChannel(channelId);
+
   if (channelMembership.role === "ADMIN") {
     const adminCount = await ChannelMember.countDocuments({
       channelId,

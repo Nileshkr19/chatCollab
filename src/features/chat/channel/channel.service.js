@@ -10,6 +10,14 @@ export const createChannelService = async (
   { name, type, topic, isPrivate },
 ) => {
   try {
+    if (type === "DM") {
+      const error = new Error(
+        "Direct Message channels cannot be created manually",
+      );
+      error.status = 400;
+      throw error;
+    }
+
     await assertCanCreateChannel(workspaceId, creatorId);
 
     const existingChannel = await Channel.findOne({
@@ -25,12 +33,6 @@ export const createChannelService = async (
         "Channel with the same name and type already exists in this workspace",
       );
       error.status = 409;
-      throw error;
-    }
-
-    if(type === "DM") {
-      const error = new Error("Direct Message channels cannot be created manually");
-      error.status = 400;
       throw error;
     }
 

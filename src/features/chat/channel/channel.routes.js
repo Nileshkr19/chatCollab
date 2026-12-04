@@ -6,6 +6,7 @@ import {
   isManagerOrChannelAdmin,
   checkChannelNotArchived,
   checkChannelNotRemoved,
+  checkGroupChannel,
 } from "../chat.middleware.js";
 import { validate } from "@middleware/validate.middleware.js";
 import {
@@ -51,8 +52,8 @@ router.get("/", checkWorkspaceMembership, getWorkspaceChannelsController);
 router.get(
   "/:channelId",
   checkWorkspaceMembership,
-  checkChannelNotRemoved,
   checkChannelMembership,
+  checkChannelNotRemoved,
   getChannelController,
 );
 
@@ -64,9 +65,10 @@ router.get(
 router.patch(
   "/:channelId",
   checkWorkspaceMembership,
+  checkChannelMembership,
   checkChannelNotRemoved,
   checkChannelNotArchived,
-  checkChannelMembership,
+  checkGroupChannel,
   isManagerOrChannelAdmin,
   validate(updateChannelSchema),
   updateChannelController,
@@ -79,8 +81,9 @@ router.patch(
 router.delete(
   "/:channelId",
   checkWorkspaceMembership,
-  checkChannelNotRemoved,
   checkChannelMembership,
+  checkChannelNotRemoved,
+  checkGroupChannel,
   isWorkspaceOwnerOrManager,
   deleteChannelController,
 );
@@ -93,9 +96,10 @@ router.delete(
 router.patch(
   "/:channelId/archive",
   checkWorkspaceMembership,
+  checkChannelMembership,
   checkChannelNotRemoved,
   checkChannelNotArchived,
-  checkChannelMembership,
+  checkGroupChannel,
   isManagerOrChannelAdmin,
   archiveChannelController,
 );
@@ -108,8 +112,9 @@ router.patch(
 router.patch(
   "/:channelId/unarchive",
   checkWorkspaceMembership,
-  checkChannelNotRemoved,
   checkChannelMembership,
+  checkChannelNotRemoved,
+  checkGroupChannel,
   isManagerOrChannelAdmin,
   unArchiveChannelController,
 );

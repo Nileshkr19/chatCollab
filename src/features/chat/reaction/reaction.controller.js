@@ -37,7 +37,7 @@ export const addReactionController = asyncHandler(async (req, res) => {
 
 export const removeReactionController = asyncHandler(async (req, res) => {
   const { emoji } = req.body;
-  const { messageId } = req.params;
+  const { channelId, messageId } = req.params;
   const userId = req.user.userId;
 
   const reaction = await removeReactionService(

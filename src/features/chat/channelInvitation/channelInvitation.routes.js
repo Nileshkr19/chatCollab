@@ -18,6 +18,7 @@ import {
   checkChannelMembership,
   checkChannelNotRemoved,
   checkChannelNotArchived,
+  checkGroupChannel,
 } from "../chat.middleware.js";
 import { checkPermission } from "@common/permission/permission.middleware.js";
 
@@ -28,6 +29,7 @@ const invitationManagementAccess = [
   checkChannelMembership,
   checkChannelNotRemoved,
   checkChannelNotArchived,
+  checkGroupChannel,
   checkPermission("channelMembers.invite"),
 ];
 

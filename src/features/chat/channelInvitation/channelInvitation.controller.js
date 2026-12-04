@@ -32,8 +32,8 @@ export const createChannelInvitationController = asyncHandler(
       .json(
         new apiResponse(
           201,
-          "Channel invitation created successfully",
           invitation,
+          "Channel invitation created successfully",
         ),
       );
   },
@@ -55,8 +55,8 @@ export const acceptChannelInvitationController = asyncHandler(
       .json(
         new apiResponse(
           200,
-          "Channel invitation accepted successfully",
           invitation,
+          "Channel invitation accepted successfully",
         ),
       );
   },
@@ -78,8 +78,8 @@ export const rejectChannelInvitationController = asyncHandler(
       .json(
         new apiResponse(
           200,
-          "Channel invitation rejected successfully",
           invitation,
+          "Channel invitation rejected successfully",
         ),
       );
   },
@@ -104,8 +104,8 @@ export const revokeChannelInvitationController = asyncHandler(
       .json(
         new apiResponse(
           200,
-          "Channel invitation revoked successfully",
           revokedInvitation,
+          "Channel invitation revoked successfully",
         ),
       );
   },
@@ -122,8 +122,8 @@ export const getUserInvitationsController = asyncHandler(async (req, res) => {
     .json(
       new apiResponse(
         200,
-        "User invitations retrieved successfully",
         invitations,
+        "User invitations retrieved successfully",
       ),
     );
 });

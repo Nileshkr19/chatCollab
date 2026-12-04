@@ -41,8 +41,23 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  logger.error("Unhandled error occurred", err);
-  res.status(500).json({ success: false, message: "Internal server error" });
+  const statusCode = err.statusCode || err.status || 500;
+  const message =
+    statusCode >= 500 ? "Internal server error" : err.message || "Request failed";
+
+  if (statusCode >= 500) {
+    logger.error("Unhandled error occurred", err);
+  } else {
+    logger.warn(`Request error (${statusCode}): ${err.message}`);
+  }
+
+  res.status(statusCode).json({
+    success: false,
+    message,
+    ...(Array.isArray(err.errors) && err.errors.length > 0
+      ? { errors: err.errors }
+      : {}),
+  });
 });
 
 export default app;

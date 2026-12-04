@@ -33,10 +33,10 @@ export const addChannelMemberController = asyncHandler(async (req, res) => {
   res
     .status(201)
     .json(
-    new apiResponse(
-       201,
-        "Member added to the channel successfully",
+      new apiResponse(
+        201,
         channelMember,
+        "Member added to the channel successfully",
       ),
     );
 });
@@ -65,10 +65,10 @@ export const removeChannelMemberController = asyncHandler(async (req, res) => {
   res
     .status(200)
     .json(
-    new apiResponse(
+      new apiResponse(
         200,
-        "Member removed from the channel successfully",
         removedMember,
+        "Member removed from the channel successfully",
       ),
     );
 });
@@ -99,7 +99,7 @@ export const updateChannelMemberRoleController = asyncHandler(
     res
       .status(200)
       .json(
-        new apiResponse(200, "Member role updated successfully", updatedMember),
+        new apiResponse(200, updatedMember, "Member role updated successfully"),
       );
   },
 );
@@ -131,8 +131,8 @@ export const transferChannelOwnershipController = asyncHandler(
       .json(
         new apiResponse(
           200,
-          "Channel ownership transferred successfully",
           updatedChannel,
+          "Channel ownership transferred successfully",
         ),
       );
   },
@@ -156,5 +156,5 @@ export const leaveChannelController = asyncHandler(async (req, res) => {
 
   res
     .status(200)
-    .json(new apiResponse(200, "Left the channel successfully", leftChannel));
+    .json(new apiResponse(200, leftChannel, "Left the channel successfully"));
 });

@@ -2,6 +2,7 @@ import { getIO } from "./websocket.server.js";
 import { workspaceRoom, channelRoom, userRoom } from "./websocket.rooms.js";
 
 export const SOCKET_EVENTS = {
+  DM_CREATED: "dm:created",
   MESSAGE_CREATED: "message:created",
   MESSAGE_UPDATED: "message:updated",
   MESSAGE_DELETED: "message:deleted",
@@ -33,4 +34,15 @@ export const emitToUser = (userId, event, data) => {
   const io = getIO();
   const room = userRoom(userId);
   io.to(room).emit(event, data);
+};
+
+export const emitToChannelAndUsers = (channelId, userIds, event, data) => {
+  const io = getIO();
+  let target = io.to(channelRoom(channelId));
+
+  for (const userId of userIds) {
+    target = target.to(userRoom(userId));
+  }
+
+  target.emit(event, data);
 };

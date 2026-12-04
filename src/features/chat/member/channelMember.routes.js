@@ -4,83 +4,76 @@ import {
   checkWorkspaceMembership,
   checkChannelNotArchived,
   checkChannelNotRemoved,
+  checkGroupChannel,
 } from "../chat.middleware.js";
 
-import { authorizeWorkspacePermission } from "@common/permission/workspace-permission.middleware.js";
+import { checkPermission } from "@common/permission/permission.middleware.js";
 import { validate } from "@middleware/validate.middleware.js";
 
 import {
-  createChannelController,
-  getChannelController,
-  getWorkspaceChannelsController,
-  updateChannelController,
-  deleteChannelController,
-  archiveChannelController,
-  unArchiveChannelController,
-} from "@features/chat/channel/channel.controller.js";
+  addChannelMemberController,
+  removeChannelMemberController,
+  updateChannelMemberRoleController,
+  transferChannelOwnershipController,
+  leaveChannelController,
+} from "./channelMember.controller.js";
 
 import {
-  createChannelSchema,
-  updateChannelSchema,
-} from "@features/chat/channel/channel.validation.js";
+  addChannelMemberSchema,
+  removeChannelMemberSchema,
+  updateChannelMemberRoleSchema,
+  transferChannelOwnershipSchema,
+} from "./channelMember.validation.js";
 
 const router = express.Router({ mergeParams: true });
 
-router.post(
-  "/",
-  checkWorkspaceMembership,
-  authorizeWorkspacePermission("channels.create"),
-  validate(createChannelSchema),
-  createChannelController,
-);
-
-router.get("/", checkWorkspaceMembership, getWorkspaceChannelsController);
-
-router.get(
-  "/:channelId",
-  checkWorkspaceMembership,
-  checkChannelMembership,
-  checkChannelNotRemoved,
-  getChannelController,
-);
-
-router.patch(
-  "/:channelId",
+const groupMemberAccess = [
   checkWorkspaceMembership,
   checkChannelMembership,
   checkChannelNotRemoved,
   checkChannelNotArchived,
-  authorizeWorkspacePermission("channels.edit"),
-  validate(updateChannelSchema),
-  updateChannelController,
+  checkGroupChannel,
+];
+
+router.post(
+  "/",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.invite"),
+  validate({ body: addChannelMemberSchema }),
+  addChannelMemberController,
 );
 
 router.delete(
-  "/:channelId",
-  checkWorkspaceMembership,
-  checkChannelMembership,
-  checkChannelNotRemoved,
-  authorizeWorkspacePermission("channels.delete"),
-  deleteChannelController,
+  "/",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.canRemove"),
+  validate({ body: removeChannelMemberSchema }),
+  removeChannelMemberController,
 );
 
 router.patch(
-  "/:channelId/archive",
-  checkWorkspaceMembership,
-  checkChannelMembership,
-  checkChannelNotRemoved,
-  checkChannelNotArchived,
-  authorizeWorkspacePermission("channels.archive"),
-  archiveChannelController,
+  "/role",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.manageRoles"),
+  validate({ body: updateChannelMemberRoleSchema }),
+  updateChannelMemberRoleController,
 );
 
-router.patch(
-  "/:channelId/unarchive",
+router.post(
+  "/transfer-ownership",
+  ...groupMemberAccess,
+  checkPermission("channelMembers.manageRoles"),
+  validate({ body: transferChannelOwnershipSchema }),
+  transferChannelOwnershipController,
+);
+
+router.post(
+  "/leave",
   checkWorkspaceMembership,
   checkChannelMembership,
   checkChannelNotRemoved,
-  authorizeWorkspacePermission("channels.archive"),
-  unArchiveChannelController,
+  checkGroupChannel,
+  leaveChannelController,
 );
 
 export default router;

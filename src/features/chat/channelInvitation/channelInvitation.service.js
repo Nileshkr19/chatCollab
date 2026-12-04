@@ -19,6 +19,13 @@ export const createChannelInvitation = async (
   if (!channel) {
     throw new Error("Channel not found");
   }
+  if (channel.type === "DM") {
+    const error = new Error(
+      "Invitations cannot be sent for direct message conversations",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
   if (!channel.isPrivate) {
     const error = new Error(
       "Invitations can only be sent for private channels",
