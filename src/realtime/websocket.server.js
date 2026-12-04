@@ -3,6 +3,7 @@ import { authenticateWebSocket } from "./websocket.auth.js";
 import { registerWebSocketHandlers } from "./websocket.handlers.js";
 import { registerPresence, unregisterPresence } from "./websocket.presence.js";
 import logger from "../utils/logger.js";
+import { userRoom } from "./websocket.rooms.js";
 
 let io;
 
@@ -18,6 +19,8 @@ export const initWebSocketServer = (httpServer) => {
 
   io.on("connection", (socket) => {
     console.log("A user connected:", socket.id);
+
+    socket.join(userRoom(socket.user.userId));
 
     registerWebSocketHandlers(socket);
 

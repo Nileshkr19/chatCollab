@@ -2,6 +2,7 @@ import ChannelMember from "./channelMember.models.js";
 import logger from "@utils/logger.js";
 import Channel from "../channel/channel.models.js";
 import { getActiveWorkspaceMembership } from "../../workspace/workspace-access.service.js";
+import { revokeChannelAccess } from "../../../realtime/websocket.access.js";
 
 // Self action check to prevent users from performing actions on themselves
 const selfActionCheck = (actionBy, targetUserId) => {
@@ -165,6 +166,8 @@ export const removeChannelMemberService = async (
 
     Channel.findByIdAndUpdate(channelId, { $inc: { memberCount: -1 } }),
   ]);
+
+  await revokeChannelAccess(targetUserId, channelId);
 
   logger.info(
     `User ${targetUserId} removed from channel ${channelId} by user ${removedBy}`,
@@ -333,6 +336,8 @@ export const leaveChannelService = async (
   }
 
   await Channel.findByIdAndUpdate(channelId, { $inc: { memberCount: -1 } });
+
+  await revokeChannelAccess(targetUserId, channelId);
 
   logger.info(`User ${userId} left channel ${channelId}`);
 

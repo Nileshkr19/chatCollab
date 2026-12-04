@@ -28,6 +28,12 @@ export const createChannelService = async (
       throw error;
     }
 
+    if(type === "DM") {
+      const error = new Error("Direct Message channels cannot be created manually");
+      error.status = 400;
+      throw error;
+    }
+
     const session = await mongoose.startSession();
     session.startTransaction();
 

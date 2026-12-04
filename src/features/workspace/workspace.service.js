@@ -6,6 +6,8 @@ import { seedWorkspacePermissionsService } from "../../common/permission/workspa
 
 import { seedChannelPermissionsService } from "../../common/permission/permission.service.js";
 
+import { revokeWorkspaceAccess } from "../../realtime/websocket.access.js";
+
 const generateUniqueSlug = async (name) => {
   const baseSlug = slugify(name, {
     lower: true,
@@ -229,6 +231,16 @@ export const deleteWorkspaceService = async (workspaceId, userId) => {
     throw new apiError(403, "Only workspace owner can delete the workspace");
   }
 
+  const members = await prisma.workspaceMember.findMany({
+    where: {
+      workspace_id: workspaceId,
+      is_active: true,
+    },
+    select: {
+      user_id: true,
+    },
+  });
+
   await prisma.workspace.update({
     where: {
       id: workspaceId,
@@ -237,6 +249,10 @@ export const deleteWorkspaceService = async (workspaceId, userId) => {
       deleted_at: new Date(),
     },
   });
+
+  await Promise.all(
+    members.map(({ user_id }) => revokeWorkspaceAccess(user_id, workspaceId)),
+  );
 
   logger.info(`Workspace with ID: ${workspaceId} deleted by user: ${userId}`);
 
@@ -385,9 +401,7 @@ export const updateMemberRoleService = async (
     throw new apiError(404, "Workspace not found");
   }
 
-  if (!workspace) {
-    throw new apiError(404, "Workspace not found");
-  }
+  let slug;
 
   if (updatedData.name && updatedData.name !== workspace.name) {
     slug = await generateUniqueSlug(updatedData.name);
@@ -493,6 +507,8 @@ export const removeMemberService = async (
     },
   });
 
+  await revokeWorkspaceAccess(targetUserId, workspaceId);
+
   logger.info(
     `User with ID: ${targetUserId} removed from workspace: ${workspaceId} by user: ${requestingUserId}`,
   );
@@ -541,6 +557,8 @@ export const leaveWorkspaceService = async (workspaceId, userId) => {
       is_active: false,
     },
   });
+
+  await revokeWorkspaceAccess(userId, workspaceId);
 
   logger.info(`User with ID: ${userId} left workspace: ${workspaceId}`);
 
