@@ -20,6 +20,7 @@ import {
   getMessageRepliesService,
 } from "./message.service.js";
 import ChannelMember from "@features/chat/member/channelMember.models.js";
+import { dispatchMessageNotifications } from "@features/notification/notification.triggers.js";
 import {
   emitToChannel,
   emitToChannelAndUsers,
@@ -70,6 +71,13 @@ export const createMessageController = asyncHandler(async (req, res) => {
   await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGE_CREATED, {
     channelId,
     message: newMessage,
+  });
+
+  void dispatchMessageNotifications({
+    workspaceId: req.params.workspaceId,
+    channel: req.channel,
+    message: newMessage,
+    senderId,
   });
 
   logger.info(`Message created in channel ${channelId} by user ${senderId}`);
@@ -371,6 +379,13 @@ export const createReplyController = asyncHandler(async (req, res) => {
   await broadcastChannelEvent(req, channelId, SOCKET_EVENTS.MESSAGE_CREATED, {
     channelId,
     message: reply,
+  });
+
+  void dispatchMessageNotifications({
+    workspaceId: req.params.workspaceId,
+    channel: req.channel,
+    message: reply,
+    senderId,
   });
 
   res
