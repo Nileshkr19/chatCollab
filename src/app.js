@@ -4,6 +4,7 @@ import morgan from "morgan";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import multer from "multer";
+import rateLimit from "express-rate-limit";
 import logger from "./utils/logger.js";
 import { protect } from "./features/auth/auth.middleware.js";
 import authRoutes from "./features/auth/auth.routes.js";
@@ -12,6 +13,14 @@ import chatRoutes from "./features/chat/index.js";
 import notificationRoutes from "./features/notification/notification.routes.js";
 
 const app = express();
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "development",
+});
 
 // Middleware
 app.use(helmet());
@@ -31,9 +40,9 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use("/api/auth", authRoutes);
-app.use("/api/workspaces", protect, workspaceRoutes);
+app.use("/api/workspaces", apiLimiter, protect, workspaceRoutes);
 app.use("/api/workspaces/:workspaceId/chat", chatRoutes);
-app.use("/api/notifications", protect, notificationRoutes);
+app.use("/api/notifications", apiLimiter, protect, notificationRoutes);
 app.get("/health", (req, res) => {
   res.status(200).json({ status: "ok" });
 });
