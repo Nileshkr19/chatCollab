@@ -46,10 +46,14 @@ export const login = asyncHandler(async (req, res) => {
     res.cookie("refreshToken", refreshToken, COOKIE_OPTIONS);
 
     return res.status(200).json(
-      new apiResponse(200, {
-        user,
-        accessToken,
-      }, "User logged in successfully"),
+      new apiResponse(
+        200,
+        {
+          user,
+          accessToken,
+        },
+        "User logged in successfully",
+      ),
     );
   } catch (err) {
     logger.error("Error occurred while logging in user", err);
@@ -61,7 +65,8 @@ export const login = asyncHandler(async (req, res) => {
 
 export const refreshToken = asyncHandler(async (req, res) => {
   try {
-    const incomingRefreshToken = req.cookies.refreshToken;
+    const incomingRefreshToken =
+      req.cookies?.refreshToken || req.body?.refreshToken;
     if (!incomingRefreshToken) {
       throw new apiError(401, "No refresh token provided");
     }
@@ -72,9 +77,13 @@ export const refreshToken = asyncHandler(async (req, res) => {
     res.cookie("refreshToken", newRefreshToken, COOKIE_OPTIONS);
 
     return res.status(200).json(
-      new apiResponse(200, "Token refreshed successfully", {
-        accessToken,
-      }),
+      new apiResponse(
+        200,
+        {
+          accessToken,
+        },
+        "Token refreshed successfully",
+      ),
     );
   } catch (err) {
     logger.error("Error occurred while refreshing token", err);
@@ -86,7 +95,8 @@ export const refreshToken = asyncHandler(async (req, res) => {
 
 export const logout = asyncHandler(async (req, res) => {
   try {
-    const incomingRefreshToken = req.cookies.refreshToken;
+    const incomingRefreshToken =
+      req.cookies?.refreshToken || req.body?.refreshToken;
     if (!incomingRefreshToken) {
       throw new apiError(401, "No refresh token provided");
     }
@@ -97,7 +107,7 @@ export const logout = asyncHandler(async (req, res) => {
 
     return res
       .status(200)
-      .json(new apiResponse(200, "Logged out successfully"));
+      .json(new apiResponse(200, null, "Logged out successfully"));
   } catch (err) {
     logger.error("Error occurred while logging out user", err);
     throw err instanceof apiError
@@ -114,7 +124,9 @@ export const logoutAll = asyncHandler(async (req, res) => {
 
     return res
       .status(200)
-      .json(new apiResponse(true, "Logged out from all devices successfully"));
+      .json(
+        new apiResponse(200, null, "Logged out from all devices successfully"),
+      );
   } catch (err) {
     logger.error("Error occurred while logging out user from all devices", err);
     throw err instanceof apiError
@@ -129,7 +141,7 @@ export const getMe = asyncHandler(async (req, res) => {
     return res
       .status(200)
       .json(
-        new apiResponse(200, "User details retrieved successfully", { user }),
+        new apiResponse(200, { user }, "User details retrieved successfully"),
       );
   } catch (err) {
     logger.error("Error occurred while retrieving user details", err);
@@ -147,7 +159,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     return res
       .status(200)
       .json(
-        new apiResponse(200, "Password reset email sent successfully", result),
+        new apiResponse(200, result, "Password reset email sent successfully"),
       );
   } catch (err) {
     logger.error("Error occurred while sending password reset email", err);
@@ -164,7 +176,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
 
     return res
       .status(200)
-      .json(new apiResponse(200, "Password reset successfully", result));
+      .json(new apiResponse(200, result, "Password reset successfully"));
   } catch (err) {
     logger.error("Error occurred while resetting password", err);
     throw err instanceof apiError
@@ -176,11 +188,14 @@ export const resetPassword = asyncHandler(async (req, res) => {
 export const verifyEmail = asyncHandler(async (req, res) => {
   try {
     const { token, email } = req.body;
-    const result = await verifyEmailService(token, email);
+    const { user, accessToken, refreshToken: newRefreshToken, message } =
+      await verifyEmailService(token, email);
+
+    res.cookie("refreshToken", newRefreshToken, COOKIE_OPTIONS);
 
     return res
       .status(200)
-      .json(new apiResponse(200, "Email verified successfully", result));
+      .json(new apiResponse(200, { user, accessToken }, message));
   } catch (err) {
     logger.error("Error occurred while verifying email", err);
     throw err instanceof apiError
@@ -198,8 +213,8 @@ export const resendForgotPasswordEmail = asyncHandler(async (req, res) => {
       .json(
         new apiResponse(
           200,
-          "Password reset email resent successfully",
           result,
+          "Password reset email resent successfully",
         ),
       );
   } catch (err) {
