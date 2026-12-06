@@ -31,7 +31,7 @@ router.get(
 router.get(
   "/:role",
   validate({
-    params: permissionWorkspaceParamsSchema.extend(permissionRoleSchema),
+    params: permissionWorkspaceParamsSchema.extend(permissionRoleSchema.shape),
   }),
   isOwner,
   getPermissionController,
@@ -41,7 +41,7 @@ router.get(
 router.patch(
   "/:role",
   validate({
-    params: permissionWorkspaceParamsSchema.extend(permissionRoleSchema),
+    params: permissionWorkspaceParamsSchema.extend(permissionRoleSchema.shape),
     body: updatePermissionSchema,
   }),
   isOwner,
@@ -52,7 +52,7 @@ router.patch(
 router.put(
   "/:role/reset",
   validate({
-    params: permissionWorkspaceParamsSchema.extend(permissionRoleSchema),
+    params: permissionWorkspaceParamsSchema.extend(permissionRoleSchema.shape),
   }),
   isOwner,
   resetPermissionsController,

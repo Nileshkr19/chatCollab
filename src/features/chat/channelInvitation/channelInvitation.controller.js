@@ -41,13 +41,18 @@ export const createChannelInvitationController = asyncHandler(
 
 export const acceptChannelInvitationController = asyncHandler(
   async (req, res) => {
-    const { invitationId } = req.params;
+    const { workspaceId, channelId, invitationId } = req.params;
     const userId = req.user.userId;
 
-    const invitation = await acceptChannelInvitation(invitationId, userId);
+    const channelMember = await acceptChannelInvitation(
+      invitationId,
+      userId,
+      workspaceId,
+      channelId,
+    );
 
     logger.info(
-      `Channel invitation ${invitation._id} accepted by user ${userId}`,
+      `Channel invitation ${invitationId} accepted by user ${userId}`,
     );
 
     res
@@ -55,7 +60,7 @@ export const acceptChannelInvitationController = asyncHandler(
       .json(
         new apiResponse(
           200,
-          invitation,
+          channelMember,
           "Channel invitation accepted successfully",
         ),
       );
@@ -64,10 +69,15 @@ export const acceptChannelInvitationController = asyncHandler(
 
 export const rejectChannelInvitationController = asyncHandler(
   async (req, res) => {
-    const { invitationId } = req.params;
+    const { workspaceId, channelId, invitationId } = req.params;
     const userId = req.user.userId;
 
-    const invitation = await rejectChannelInvitation(invitationId, userId);
+    const invitation = await rejectChannelInvitation(
+      invitationId,
+      userId,
+      workspaceId,
+      channelId,
+    );
 
     logger.info(
       `Channel invitation ${invitation._id} rejected by user ${userId}`,
@@ -87,12 +97,14 @@ export const rejectChannelInvitationController = asyncHandler(
 
 export const revokeChannelInvitationController = asyncHandler(
   async (req, res) => {
-    const { invitationId } = req.params;
+    const { workspaceId, channelId, invitationId } = req.params;
     const revokedBy = req.user.userId;
 
     const revokedInvitation = await revokeChannelInvitation(
       invitationId,
       revokedBy,
+      workspaceId,
+      channelId,
     );
 
     logger.info(
@@ -112,10 +124,16 @@ export const revokeChannelInvitationController = asyncHandler(
 );
 
 export const getUserInvitationsController = asyncHandler(async (req, res) => {
+  const { workspaceId, channelId } = req.params;
   const userId = req.user.userId;
   const status = req.query.status; // Optional query parameter to filter by status
 
-  const invitations = await getUserInvitations(userId, status);
+  const invitations = await getUserInvitations(
+    userId,
+    status,
+    workspaceId,
+    channelId,
+  );
 
   res
     .status(200)

@@ -73,12 +73,36 @@ export const createChannelInvitation = async (
     invitedUserId,
     status: "pending",
   });
+
+  await safeNotify({
+    userId: invitedUserId,
+    workspaceId,
+    actorId: invitedBy,
+    type: NOTIFICATION_TYPES.CHANNEL_INVITATION,
+    title: `Invitation to #${channel.name}`,
+    content: "You have been invited to join a private channel",
+    entityType: NOTIFICATION_ENTITY_TYPES.CHANNEL_INVITATION,
+    entityId: invitation._id.toString(),
+    metadata: {
+      channelId,
+      invitationId: invitation._id.toString(),
+    },
+    sendEmail: true,
+  });
+
   return invitation;
 };
 
-export const acceptChannelInvitation = async (invitationId, userId) => {
+export const acceptChannelInvitation = async (
+  invitationId,
+  userId,
+  workspaceId,
+  channelId,
+) => {
   const invitation = await ChannelInvitation.findOne({
     _id: invitationId,
+    workspaceId,
+    channelId,
     invitedUserId: userId,
     status: "pending",
   }).lean();
@@ -117,29 +141,55 @@ export const acceptChannelInvitation = async (invitationId, userId) => {
   try {
     const channel = await Channel.findOne({
       _id: invitation.channelId,
+      workspaceId,
       isRemoved: false,
       isArchived: false,
-    });
+    }).session(session);
     if (!channel) {
       const error = new Error("Channel is no longer available");
       error.statusCode = 410;
       throw error;
     }
 
-    const channelMember = await ChannelMember.create(
-      [
-        {
-          channelId: invitation.channelId,
-          userId,
+    const existingActiveMember = await ChannelMember.findOne({
+      channelId: invitation.channelId,
+      userId,
+      isRemoved: false,
+    }).session(session);
+
+    if (existingActiveMember) {
+      const error = new Error("You are already a member of this channel");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const channelMember = await ChannelMember.findOneAndUpdate(
+      {
+        channelId: invitation.channelId,
+        userId,
+      },
+      {
+        $set: {
+          isRemoved: false,
+          removedBy: null,
+          role: "MEMBER",
           joinedAt: new Date(),
+          invitedBy: invitation.invitedBy,
         },
-      ],
-      { session },
+      },
+      {
+        upsert: true,
+        new: true,
+        session,
+        setDefaultsOnInsert: true,
+      },
     );
 
     const updatedInvitation = await ChannelInvitation.findOneAndUpdate(
       {
         _id: invitationId,
+        workspaceId,
+        channelId,
         status: "pending",
       },
       {
@@ -170,6 +220,9 @@ export const acceptChannelInvitation = async (invitationId, userId) => {
   } catch (error) {
     await session.abortTransaction();
     logger.error(`Error accepting channel invitation: ${error.message}`);
+    if (error.statusCode || error.status) {
+      throw error;
+    }
     const err = new Error("Failed to accept invitation, please try again");
     err.statusCode = 500;
     throw err;
@@ -178,9 +231,16 @@ export const acceptChannelInvitation = async (invitationId, userId) => {
   }
 };
 
-export const rejectChannelInvitation = async (invitationId, userId) => {
+export const rejectChannelInvitation = async (
+  invitationId,
+  userId,
+  workspaceId,
+  channelId,
+) => {
   const invitation = await ChannelInvitation.findOne({
     _id: invitationId,
+    workspaceId,
+    channelId,
     invitedUserId: userId,
     status: "pending",
   });
@@ -201,7 +261,7 @@ export const rejectChannelInvitation = async (invitationId, userId) => {
     throw error;
   }
   const updatedInvitation = await ChannelInvitation.findOneAndUpdate(
-    { _id: invitationId, status: "pending" },
+    { _id: invitationId, workspaceId, channelId, status: "pending" },
     { status: "rejected", responseAt: new Date() },
     { new: true },
   );
@@ -213,9 +273,16 @@ export const rejectChannelInvitation = async (invitationId, userId) => {
   return updatedInvitation;
 };
 
-export const revokeChannelInvitation = async (invitationId, revokedBy) => {
+export const revokeChannelInvitation = async (
+  invitationId,
+  revokedBy,
+  workspaceId,
+  channelId,
+) => {
   const invitation = await ChannelInvitation.findOne({
     _id: invitationId,
+    workspaceId,
+    channelId,
     invitedBy: revokedBy,
     status: "pending",
   });
@@ -238,6 +305,8 @@ export const revokeChannelInvitation = async (invitationId, revokedBy) => {
   const updatedInvitation = await ChannelInvitation.findOneAndUpdate(
     {
       _id: invitationId,
+      workspaceId,
+      channelId,
       invitedBy: revokedBy,
       status: "pending",
     },
@@ -260,8 +329,17 @@ export const revokeChannelInvitation = async (invitationId, revokedBy) => {
   return updatedInvitation;
 };
 
-export const getUserInvitations = async (userId, status) => {
-  const filter = { invitedUserId: userId };
+export const getUserInvitations = async (
+  userId,
+  status,
+  workspaceId,
+  channelId,
+) => {
+  const filter = {
+    invitedUserId: userId,
+    ...(workspaceId ? { workspaceId } : {}),
+    ...(channelId ? { channelId } : {}),
+  };
   if (
     status &&
     ["pending", "accepted", "rejected", "revoked"].includes(status)

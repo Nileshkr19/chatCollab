@@ -15,7 +15,7 @@ export const createChannelInvitationParamsSchema = z.object({
   workspaceId: uuid,
 });
 
-export const invitationParamsSchema = z.object({
+export const invitationParamsSchema = createChannelInvitationParamsSchema.extend({
   invitationId: objectId,
 });
 
