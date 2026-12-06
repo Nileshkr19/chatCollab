@@ -3,6 +3,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import multer from "multer";
 import rateLimit from "express-rate-limit";
 import logger from "./utils/logger.js";
 import { protect } from "./features/auth/auth.middleware.js";
@@ -12,18 +13,19 @@ import chatRoutes from "./features/chat/index.js";
 
 const app = express();
 
-const workspaceLimiter = rateLimit({
+const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "development",
 });
 
 // Middleware
 app.use(helmet());
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: process.env.CLIENT_URL || "http://localhost:5173",
     credentials: true,
   }),
 );
@@ -37,7 +39,7 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use("/api/auth", authRoutes);
-app.use("/api/workspaces", workspaceLimiter, protect, workspaceRoutes);
+app.use("/api/workspaces", apiLimiter, protect, workspaceRoutes);
 app.use("/api/workspaces/:workspaceId/chat", chatRoutes);
 app.get("/health", (req, res) => {
   res.status(200).json({ status: "ok" });
@@ -49,7 +51,8 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  const statusCode = err.statusCode || err.status || 500;
+  const isMulterError = err instanceof multer.MulterError;
+  const statusCode = isMulterError ? 400 : err.statusCode || err.status || 500;
   const message =
     statusCode >= 500 ? "Internal server error" : err.message || "Request failed";
 

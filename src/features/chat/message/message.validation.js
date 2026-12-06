@@ -39,7 +39,6 @@ const paginationQuery = {
 const messageContent = z
   .string()
   .trim()
-  .min(1, "Message content cannot be empty")
   .max(5000, "Message content cannot exceed 5000 characters")
   .default("");
 
@@ -66,7 +65,11 @@ const messageContent = z
 
 // Update message
 export const updateMessageSchema = z.object({
-  content: messageContent,
+  content: z
+    .string()
+    .trim()
+    .min(1, "Message content cannot be empty")
+    .max(5000, "Message content cannot exceed 5000 characters"),
 });
 
 // Bulk delete messages
