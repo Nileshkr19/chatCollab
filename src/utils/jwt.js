@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import logger from "./logger.js";
+import apiError from "./apiError.js";
 import { v4 as uuidv4 } from "uuid";
 
 const ACCESS_TOKEN_SECRET = process.env.JWT_ACCESS_TOKEN;
@@ -47,9 +48,8 @@ export const verifyAccessToken = (token) => {
   try {
     return jwt.verify(token, ACCESS_TOKEN_SECRET);
   } catch (error) {
-    logger.error("Invalid access token");
-    throw new Error("Invalid access token");
-    return null;
+    logger.warn(`Invalid access token: ${error.message}`);
+    throw new apiError(401, "Invalid or expired access token");
   }
 };
 
@@ -57,8 +57,7 @@ export const verifyRefreshToken = (token) => {
   try {
     return jwt.verify(token, REFRESH_TOKEN_SECRET);
   } catch (error) {
-    logger.error("Invalid refresh token");
-    throw new Error("Invalid refresh token");
-    return null;
+    logger.warn(`Invalid refresh token: ${error.message}`);
+    throw new apiError(401, "Invalid or expired refresh token");
   }
 };
