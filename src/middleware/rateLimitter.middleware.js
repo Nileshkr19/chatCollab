@@ -9,6 +9,7 @@ let forgotPasswordLimiter = null;
 let workspaceRateLimiter = null;
 let chatRateLimiter = null;
 let presenceRefreshLimiter = null;
+let notificationRateLimiter = null;
 
 const createRateLimiter = ({ windowMs, max, message, prefix }) => {
   // Bypass rate limiting in development
@@ -84,6 +85,13 @@ export const initializeRateLimiters = () => {
     message: "Too many presence refresh requests, please try again later",
     prefix: "presence-refresh",
   });
+
+  notificationRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 200,
+    message: "Too many notification requests, please try again later",
+    prefix: "notification",
+  });
 };
 
 // Export wrapper functions
@@ -93,3 +101,4 @@ export const getForgotPasswordLimiter = () => forgotPasswordLimiter;
 export const getWorkspaceRateLimiter = () => workspaceRateLimiter;
 export const getChatRateLimiter = () => chatRateLimiter;
 export const getPresenceRefreshLimiter = () => presenceRefreshLimiter;
+export const getNotificationRateLimiter = () => notificationRateLimiter;

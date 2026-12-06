@@ -48,16 +48,17 @@ enum WorkspaceRole {
 }
 
 model Workspace {
-  id         String            @id @default(uuid())
-  name       String
-  slug       String            @unique
-  logo_url   String?
-  owner_id   String
-  owner      User              @relation("OwnedWorkspaces", fields: [owner_id], references: [id])
-  members    WorkspaceMember[]
-  created_at DateTime          @default(now())
-  updated_at DateTime          @updatedAt
-  deleted_at DateTime?
+  id            String            @id @default(uuid())
+  name          String
+  slug          String            @unique
+  logo_url      String?
+  owner_id      String
+  owner         User              @relation("OwnedWorkspaces", fields: [owner_id], references: [id])
+  members       WorkspaceMember[]
+  notifications Notification[]
+  created_at    DateTime          @default(now())
+  updated_at    DateTime          @updatedAt
+  deleted_at    DateTime?
 
   @@index([owner_id])
 }
@@ -79,19 +80,26 @@ model WorkspaceMember {
 }
 
 model Notification {
-  id        String    @id @default(uuid())
-  userId    String
-  type      String
-  title     String
-  content   String?
-  isRead    Boolean   @default(false)
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
-  expireAt  DateTime  @default(dbgenerated("(CURRENT_TIMESTAMP + INTERVAL '7 days')"))
+  id          String    @id @default(uuid())
+  userId      String
+  workspaceId String?
+  actorId     String?
+  type        String
+  title       String
+  content     String?
+  entityType  String?
+  entityId    String?
+  metadata    Json?
+  isRead      Boolean   @default(false)
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+  expireAt    DateTime  @default(dbgenerated("(CURRENT_TIMESTAMP + INTERVAL '7 days')"))
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead, createdAt(sort: Desc)])
+  @@index([userId, workspaceId, createdAt(sort: Desc)])
   @@index([expireAt])
 }
 
@@ -99,16 +107,25 @@ model NotificationPreference {
   id     String @id @default(uuid())
   userId String @unique
 
-  emailTaskAssigned   Boolean @default(true)
-  emailTaskUpdated    Boolean @default(true)
-  emailMessageMention Boolean @default(true)
+  inAppEnabled Boolean @default(true)
+
+  emailTaskAssigned    Boolean @default(true)
+  emailTaskUpdated     Boolean @default(true)
+  emailMessageMention  Boolean @default(true)
+  emailChannelInvite   Boolean @default(true)
+  emailDirectMessage   Boolean @default(true)
+  emailWorkspaceInvite Boolean @default(true)
 
   pushTaskAssigned   Boolean @default(true)
   pushMessageMention Boolean @default(true)
+  pushDirectMessage  Boolean @default(true)
+  pushMessageReply   Boolean @default(true)
+  pushChannelInvite  Boolean @default(true)
 
   quietHoursEnabled Boolean @default(false)
   quietHoursStart   Int?
   quietHoursEnd     Int?
+  timezone          String  @default("UTC")
 
   updatedAt DateTime @updatedAt
 

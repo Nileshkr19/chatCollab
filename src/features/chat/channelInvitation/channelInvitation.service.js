@@ -3,6 +3,11 @@ import ChannelMember from "../member/channelMember.models.js";
 import Channel from "../channel/channel.models.js";
 import logger from "@utils/logger.js";
 import { getActiveWorkspaceMembership } from "../../workspace/workspace-access.service.js";
+import {
+  NOTIFICATION_ENTITY_TYPES,
+  NOTIFICATION_TYPES,
+} from "../../notification/notification.constants.js";
+import { safeNotify } from "../../notification/notification.triggers.js";
 
 export const createChannelInvitation = async (
   channelId,

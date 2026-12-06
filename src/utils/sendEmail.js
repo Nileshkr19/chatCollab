@@ -59,3 +59,46 @@ export const sendVerificationEmail = async (email, verificationUrl) => {
     throw new Error("Failed to send verification email");
   }
 };
+
+const escapeHtml = (value = "") =>
+  String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+export const sendNotificationEmail = async ({
+  to,
+  recipientName,
+  title,
+  content,
+}) => {
+  try {
+    if (!process.env.RESEND_API_KEY) {
+      throw new Error("RESEND_API_KEY is not set in environment variables");
+    }
+    if (!process.env.EMAIL_FROM) {
+      throw new Error("EMAIL_FROM is not set in environment variables");
+    }
+
+    const safeName = recipientName ? ` ${escapeHtml(recipientName)}` : "";
+    const safeTitle = escapeHtml(title);
+    const safeContent = content ? `<p>${escapeHtml(content)}</p>` : "";
+
+    await resend.emails.send({
+      from: process.env.EMAIL_FROM,
+      to,
+      subject: `${title} - ChatCollab`,
+      html: `
+        <p>Hi${safeName},</p>
+        <p><strong>${safeTitle}</strong></p>
+        ${safeContent}
+        <p>Best regards,<br/>The ChatCollab Team</p>
+      `,
+    });
+  } catch (error) {
+    logger.error("Error sending notification email:", error.message || error);
+    throw new Error("Failed to send notification email");
+  }
+};

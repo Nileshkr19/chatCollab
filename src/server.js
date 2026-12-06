@@ -11,6 +11,15 @@ import { getRedis } from "./config/connectRedis.js";
 import { initializeRateLimiters } from "./middleware/rateLimitter.middleware.js";
 import { initWebSocketServer } from "./realtime/websocket.server.js";
 import { startAttachmentCleanupWorker } from "./features/chat/messageAttachment/messageAttachment.cleanup.js";
+import { startNotificationCleanupWorker } from "./features/notification/notification.cleanup.js";
+import {
+  initNotificationQueue,
+  startNotificationWorker,
+} from "./features/notification/notification.queue.js";
+import {
+  processNotificationDispatch,
+  processNotificationEmail,
+} from "./features/notification/notification.service.js";
 
 const PORT = process.env.PORT || 3000;
 let isShuttingDown = false;
@@ -64,9 +73,21 @@ const startServer = async () => {
     initWebSocketServer(httpServer);
     logger.info("WebSocket server initialized");
 
+    // Initialize notification queue and worker after Redis is connected
+    initNotificationQueue();
+    const stopNotificationWorker = startNotificationWorker({
+      handleDispatch: processNotificationDispatch,
+      handleSendEmail: processNotificationEmail,
+    });
+    logger.info("Notification queue and worker started");
+
     // Start the attachment cleanup worker
     const stopAttachmentCleanupWorker = startAttachmentCleanupWorker();
     logger.info("Attachment cleanup worker started");
+
+    // Start the notification cleanup worker
+    const stopNotificationCleanupWorker = startNotificationCleanupWorker();
+    logger.info("Notification cleanup worker started");
 
     const server = httpServer.listen(PORT, () => {
       logger.info(`Server is running on port ${PORT}`);
@@ -97,6 +118,14 @@ const startServer = async () => {
         // Stop the attachment cleanup worker
         await stopAttachmentCleanupWorker();
         logger.info("Attachment cleanup worker stopped");
+
+        // Stop the notification cleanup worker
+        await stopNotificationCleanupWorker();
+        logger.info("Notification cleanup worker stopped");
+
+        // Stop the notification BullMQ worker and queue
+        await stopNotificationWorker();
+        logger.info("Notification queue and worker stopped");
 
         // 2. Close DBs
         await mongoose.connection.close();

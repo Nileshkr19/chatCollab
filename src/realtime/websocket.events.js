@@ -15,6 +15,9 @@ export const SOCKET_EVENTS = {
   READ_RECEIPT_CREATED: "read_receipt:created",
   READ_RECEIPT_UPDATED: "read_receipt:updated",
   NOTIFICATION_CREATED: "notification:created",
+  NOTIFICATION_READ: "notification:read",
+  NOTIFICATION_ALL_READ: "notification:all_read",
+  NOTIFICATION_DELETED: "notification:deleted",
   TASK_UPDATED: "task:updated",
 };
 
