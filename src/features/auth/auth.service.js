@@ -33,14 +33,14 @@ const getVerificationBaseUrl = () =>
   (
     process.env.FRONTEND_URL ||
     process.env.CLIENT_URL ||
-    "http://localhost:3000"
+    "http://localhost:5000/api"
   ).replace(/\/+$/, "") + "/verify-email";
 
 const getResetPasswordBaseUrl = () =>
   (
     process.env.FRONTEND_URL ||
     process.env.CLIENT_URL ||
-    "http://localhost:3000"
+    "http://localhost:5000/api"
   ).replace(/\/+$/, "");
 
 export const registerService = async ({
@@ -294,16 +294,32 @@ export const forgotPasswordService = async (email) => {
     );
   }
 
+  const existingToken = await getRedis().get(`reset:user:${user.id}`);
+  if (existingToken) {
+    await Promise.all([
+      getRedis().del(`reset:${existingToken}`),
+      getRedis().del(`reset:user:${user.id}`),
+    ]);
+  }
+
   const resetToken = crypto.randomBytes(32).toString("hex");
   const hashedToken = hashResetToken(resetToken);
 
   // store in Redis instead of PostgreSQL
-  await getRedis().set(
-    `reset:${hashedToken}`,
-    user.id,
-    "EX",
-    15 * 60, // 15 minutes
-  );
+  await Promise.all([
+    getRedis().set(
+      `reset:${hashedToken}`,
+      user.id,
+      "EX",
+      PASSWORD_RESET_TOKEN_TTL_MS / 1000,
+    ),
+    getRedis().set(
+      `reset:user:${user.id}`,
+      hashedToken,
+      "EX",
+      PASSWORD_RESET_TOKEN_TTL_MS / 1000,
+    ),
+  ]);
 
   const resetUrl = `${getResetPasswordBaseUrl()}/reset-password?token=${resetToken}&email=${encodeURIComponent(user.email)}`;
   await sendForgotPasswordEmail(user.email, resetUrl);
@@ -352,7 +368,10 @@ export const resetPasswordService = async ({ token, email, password }) => {
   });
 
   // delete token from Redis — one time use
-  await getRedis().del(`reset:${hashedToken}`);
+  await Promise.all([
+    getRedis().del(`reset:${hashedToken}`),
+    getRedis().del(`reset:user:${user.id}`),
+  ]);
 
   // logout all devices
   await deleteAllRefreshTokens(user.id);
@@ -404,12 +423,14 @@ export const verifyEmailService = async (token, email) => {
   });
   await storeRefreshToken(user.id, tokenId, refreshToken);
 
+  const { password: _, ...userData } = user;
+
   logger.info(
     `User email verified and account created: ${email} (ID: ${user.id})`,
   );
   return {
     message: "Email verified successfully. Your account has been created.",
-    user,
+    user: userData,
     accessToken,
     refreshToken,
   };
@@ -426,21 +447,38 @@ export const resendForgotPasswordEmailService = async (email) => {
     };
   }
 
-  const existingToken = await getRedis().get(`reset:${user.id}`);
+  if (user.provider !== "LOCAL") {
+    throw new apiError(
+      400,
+      "Password reset is only available for local accounts",
+    );
+  }
+
+  const existingToken = await getRedis().get(`reset:user:${user.id}`);
   if (existingToken) {
-    await getRedis().del(`reset:${existingToken}`);
-    await getRedis().del(`reset:${user.id}`);
+    await Promise.all([
+      getRedis().del(`reset:${existingToken}`),
+      getRedis().del(`reset:user:${user.id}`),
+    ]);
   }
 
   const rawResetToken = crypto.randomBytes(32).toString("hex");
   const hashedResetToken = hashResetToken(rawResetToken);
 
-  await getRedis().set(
-    `reset:${hashedResetToken}`,
-    user.id,
-    "EX",
-    PASSWORD_RESET_TOKEN_TTL_MS / 1000,
-  );
+  await Promise.all([
+    getRedis().set(
+      `reset:${hashedResetToken}`,
+      user.id,
+      "EX",
+      PASSWORD_RESET_TOKEN_TTL_MS / 1000,
+    ),
+    getRedis().set(
+      `reset:user:${user.id}`,
+      hashedResetToken,
+      "EX",
+      PASSWORD_RESET_TOKEN_TTL_MS / 1000,
+    ),
+  ]);
 
   const resetUrl = `${getResetPasswordBaseUrl()}/reset-password?token=${rawResetToken}&email=${encodeURIComponent(user.email)}`;
 
