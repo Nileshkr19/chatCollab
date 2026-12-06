@@ -2,6 +2,17 @@ import { prisma } from "../../config/connectPostgres.js";
 import logger from "../../utils/logger.js";
 import slugify from "slugify";
 import apiError from "../../utils/apiError.js";
+import { seedWorkspacePermissionsService } from "../../common/permission/workspace-permission.service.js";
+
+import { seedChannelPermissionsService } from "../../common/permission/permission.service.js";
+
+import { revokeWorkspaceAccess } from "../../realtime/websocket.access.js";
+import {
+  NOTIFICATION_ENTITY_TYPES,
+  NOTIFICATION_TYPES,
+} from "../notification/notification.constants.js";
+import { safeNotify } from "../notification/notification.triggers.js";
+import { deleteWorkspaceNotificationsForUserService } from "../notification/notification.service.js";
 
 const generateUniqueSlug = async (name) => {
   const baseSlug = slugify(name, {
@@ -37,7 +48,7 @@ export const createWorkspaceService = async (userId, { name, logo_url }) => {
         owner_id: userId,
       },
     });
-    await tx.WorkspaceMember.create({
+    await tx.workspaceMember.create({
       data: {
         workspace_id: ws.id,
         user_id: userId,
@@ -47,6 +58,10 @@ export const createWorkspaceService = async (userId, { name, logo_url }) => {
     });
     return ws;
   });
+  await Promise.all([
+    seedWorkspacePermissionsService(workspace.id),
+    seedChannelPermissionsService(workspace.id),
+  ]);
   logger.info(
     `Workspace created with ID: ${workspace.id} and slug: ${workspace.slug}`,
   );
@@ -169,10 +184,6 @@ export const updateWorkspaceService = async (
     throw new apiError(404, "Workspace not found");
   }
 
-  if (workspace.owner_id !== userId) {
-    throw new apiError(403, "Only workspace owner can update the workspace");
-  }
-
   let slug;
   if (updatedData.name && updatedData.name !== workspace.name) {
     slug = await generateUniqueSlug(updatedData.name);
@@ -226,6 +237,16 @@ export const deleteWorkspaceService = async (workspaceId, userId) => {
     throw new apiError(403, "Only workspace owner can delete the workspace");
   }
 
+  const members = await prisma.workspaceMember.findMany({
+    where: {
+      workspace_id: workspaceId,
+      is_active: true,
+    },
+    select: {
+      user_id: true,
+    },
+  });
+
   await prisma.workspace.update({
     where: {
       id: workspaceId,
@@ -234,6 +255,10 @@ export const deleteWorkspaceService = async (workspaceId, userId) => {
       deleted_at: new Date(),
     },
   });
+
+  await Promise.all(
+    members.map(({ user_id }) => revokeWorkspaceAccess(user_id, workspaceId)),
+  );
 
   logger.info(`Workspace with ID: ${workspaceId} deleted by user: ${userId}`);
 
@@ -244,7 +269,7 @@ export const deleteWorkspaceService = async (workspaceId, userId) => {
 export const getWorkspaceMembersService = async (workspaceId) => {
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { id: true },
+    select: { id: true, name: true },
   });
 
   if (!workspace) {
@@ -291,7 +316,7 @@ export const inviteMemberService = async (
 ) => {
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { id: true },
+    select: { id: true, name: true },
   });
   if (!workspace) {
     throw new apiError(404, "Workspace not found");
@@ -336,6 +361,19 @@ export const inviteMemberService = async (
     logger.info(
       `User with ID: ${user.id} re-activated in workspace: ${workspaceId} by user: ${invitedBy}`,
     );
+
+    await safeNotify({
+      userId: user.id,
+      workspaceId,
+      actorId: invitedBy,
+      type: NOTIFICATION_TYPES.WORKSPACE_INVITE_RECEIVED,
+      title: `Added to workspace ${workspace.name}`,
+      content: `Your role is ${reactivated.role}`,
+      entityType: NOTIFICATION_ENTITY_TYPES.WORKSPACE,
+      entityId: workspaceId,
+      sendEmail: true,
+    });
+
     return reactivated;
   }
 
@@ -363,6 +401,18 @@ export const inviteMemberService = async (
     `User with ID: ${user.id} invited to workspace: ${workspaceId} by user: ${invitedBy}`,
   );
 
+  await safeNotify({
+    userId: user.id,
+    workspaceId,
+    actorId: invitedBy,
+    type: NOTIFICATION_TYPES.WORKSPACE_INVITE_RECEIVED,
+    title: `Added to workspace ${workspace.name}`,
+    content: `You were added with the ${member.role} role`,
+    entityType: NOTIFICATION_ENTITY_TYPES.WORKSPACE,
+    entityId: workspaceId,
+    sendEmail: true,
+  });
+
   return member;
 };
 
@@ -380,14 +430,6 @@ export const updateMemberRoleService = async (
 
   if (!workspace) {
     throw new apiError(404, "Workspace not found");
-  }
-
-  if (workspace.owner_id !== requestingUserId) {
-    throw new apiError(403, "Only workspace owner can update member roles");
-  }
-
-  if (targetUserId === requestingUserId) {
-    throw new apiError(400, "You cannot change your own role");
   }
 
   const member = await prisma.workspaceMember.findUnique({
@@ -435,6 +477,18 @@ export const updateMemberRoleService = async (
     `User with ID: ${targetUserId} role updated to ${newRole} in workspace: ${workspaceId} by user: ${requestingUserId}`,
   );
 
+  await safeNotify({
+    userId: targetUserId,
+    workspaceId,
+    actorId: requestingUserId,
+    type: NOTIFICATION_TYPES.WORKSPACE_ROLE_CHANGED,
+    title: "Workspace role updated",
+    content: `Your workspace role was updated to ${newRole}`,
+    entityType: NOTIFICATION_ENTITY_TYPES.WORKSPACE,
+    entityId: workspaceId,
+    metadata: { role: newRole },
+  });
+
   return updatedMember;
 };
 
@@ -450,10 +504,6 @@ export const removeMemberService = async (
   });
   if (!workspace) {
     throw new apiError(404, "Workspace not found");
-  }
-
-  if (workspace.owner_id !== requestingUserId) {
-    throw new apiError(403, "Only workspace owner can remove members");
   }
 
   if (targetUserId === requestingUserId) {
@@ -495,9 +545,31 @@ export const removeMemberService = async (
     },
   });
 
+  await revokeWorkspaceAccess(targetUserId, workspaceId);
+
   logger.info(
     `User with ID: ${targetUserId} removed from workspace: ${workspaceId} by user: ${requestingUserId}`,
   );
+
+  await deleteWorkspaceNotificationsForUserService(
+    targetUserId,
+    workspaceId,
+  ).catch((error) => {
+    logger.warn(
+      `Failed to clean up workspace notifications for removed user ${targetUserId}: ${error.message}`,
+    );
+  });
+
+  await safeNotify({
+    userId: targetUserId,
+    workspaceId,
+    actorId: requestingUserId,
+    type: NOTIFICATION_TYPES.WORKSPACE_MEMBER_REMOVED,
+    title: "Removed from workspace",
+    content: "You have been removed from the workspace",
+    entityType: NOTIFICATION_ENTITY_TYPES.WORKSPACE,
+    entityId: workspaceId,
+  });
 
   return { message: "Member removed successfully" };
 };
@@ -544,6 +616,16 @@ export const leaveWorkspaceService = async (workspaceId, userId) => {
     },
   });
 
+  await revokeWorkspaceAccess(userId, workspaceId);
+
+  await deleteWorkspaceNotificationsForUserService(userId, workspaceId).catch(
+    (error) => {
+      logger.warn(
+        `Failed to clean up workspace notifications for user ${userId}: ${error.message}`,
+      );
+    },
+  );
+
   logger.info(`User with ID: ${userId} left workspace: ${workspaceId}`);
 
   return { message: "You have left the workspace successfully" };
@@ -583,7 +665,7 @@ export const transferOwnershipService = async (
     },
   });
 
-  if (!newOwnerMembership) {
+  if (!newOwnerMembership || !newOwnerMembership.is_active) {
     throw new apiError(
       404,
       "New owner must be an active member of the workspace",

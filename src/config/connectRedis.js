@@ -49,4 +49,24 @@ export const getRedis = () => {
   return redis;
 };
 
+export const createBullRedisConnection = () => {
+  const redisUrl = process.env.REDIS_URL;
+
+  if (!redisUrl) {
+    logger.error("REDIS_URL is not defined in environment variables");
+    throw new Error("REDIS_URL is not defined in environment variables");
+  }
+
+  const bullRedis = new Redis(redisUrl, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+  });
+
+  bullRedis.on("error", (err) => {
+    logger.error(`BullMQ Redis connection error: ${err.message}`);
+  });
+
+  return bullRedis;
+};
+
 export default connectRedis;
