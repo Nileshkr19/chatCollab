@@ -55,6 +55,7 @@ router.post(
 router.post(
   "/resend-forgot-password-email",
   forgotPasswordLimiterMiddleware,
+  validate({ query: forgotPasswordSchema }),
   resendForgotPasswordEmail,
 );
 router.post("/reset-password", validate(resetPasswordSchema), resetPassword);
