@@ -9,7 +9,6 @@ import { protect } from "./features/auth/auth.middleware.js";
 import authRoutes from "./features/auth/auth.routes.js";
 import workspaceRoutes from "./features/workspace/workspace.routes.js";
 import chatRoutes from "./features/chat/index.js";
-import notificationRoutes from "./features/notification/notification.routes.js";
 
 const app = express();
 
@@ -17,7 +16,7 @@ const app = express();
 app.use(helmet());
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: process.env.CLIENT_URL || "http://localhost:5173",
     credentials: true,
   }),
 );
