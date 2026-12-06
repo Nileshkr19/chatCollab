@@ -21,7 +21,7 @@ export const createWorkspace = asyncHandler(async (req, res) => {
   const workspace = await createWorkspaceService(userId, { name, logo_url });
   res
     .status(201)
-    .json(new apiResponse(201, "Workspace created successfully", workspace));
+    .json(new apiResponse(201, workspace, "Workspace created successfully"));
 });
 
 export const getUserWorkspaces = asyncHandler(async (req, res) => {
@@ -29,7 +29,7 @@ export const getUserWorkspaces = asyncHandler(async (req, res) => {
   const workspaces = await getUserWorkspacesService(userId);
   res
     .status(200)
-    .json(new apiResponse(200, "Workspaces fetched successfully", workspaces));
+    .json(new apiResponse(200, workspaces, "Workspaces fetched successfully"));
 });
 
 export const getWorkspace = asyncHandler(async (req, res) => {
@@ -38,7 +38,7 @@ export const getWorkspace = asyncHandler(async (req, res) => {
   const workspace = await getWorkspaceService(workspaceId, userId);
   res
     .status(200)
-    .json(new apiResponse(200, "Workspace fetched successfully", workspace));
+    .json(new apiResponse(200, workspace, "Workspace fetched successfully"));
 });
 
 export const updateWorkspace = asyncHandler(async (req, res) => {
@@ -51,14 +51,14 @@ export const updateWorkspace = asyncHandler(async (req, res) => {
   });
   res
     .status(200)
-    .json(new apiResponse(200, "Workspace updated successfully", workspace));
+    .json(new apiResponse(200, workspace, "Workspace updated successfully"));
 });
 
 export const deleteWorkspace = asyncHandler(async (req, res) => {
   const { workspaceId } = req.params;
   const userId = req.user.userId;
   const result = await deleteWorkspaceService(workspaceId, userId);
-  res.status(200).json(new apiResponse(200, result.message));
+  res.status(200).json(new apiResponse(200, null, result.message));
 });
 
 export const getWorkspaceMembers = asyncHandler(async (req, res) => {
@@ -67,7 +67,7 @@ export const getWorkspaceMembers = asyncHandler(async (req, res) => {
   res
     .status(200)
     .json(
-      new apiResponse(200, "Workspace members fetched successfully", members),
+      new apiResponse(200, members, "Workspace members fetched successfully"),
     );
 });
 
@@ -81,7 +81,7 @@ export const inviteMember = asyncHandler(async (req, res) => {
   });
   res
     .status(201)
-    .json(new apiResponse(201, "Member invited successfully", member));
+    .json(new apiResponse(201, member, "Member invited successfully"));
 });
 
 export const updateMemberRole = asyncHandler(async (req, res) => {
@@ -96,7 +96,7 @@ export const updateMemberRole = asyncHandler(async (req, res) => {
   );
   res
     .status(200)
-    .json(new apiResponse(200, "Member role updated successfully", member));
+    .json(new apiResponse(200, member, "Member role updated successfully"));
 });
 
 export const removeMember = asyncHandler(async (req, res) => {
@@ -107,14 +107,14 @@ export const removeMember = asyncHandler(async (req, res) => {
     targetUserId,
     requestingUserId,
   );
-  res.status(200).json(new apiResponse(200, result.message));
+  res.status(200).json(new apiResponse(200, null, result.message));
 });
 
 export const leaveWorkspace = asyncHandler(async (req, res) => {
   const { workspaceId } = req.params;
   const userId = req.user.userId;
   const result = await leaveWorkspaceService(workspaceId, userId);
-  res.status(200).json(new apiResponse(200, result.message));
+  res.status(200).json(new apiResponse(200, null, result.message));
 });
 
 export const transferOwnership = asyncHandler(async (req, res) => {
@@ -126,5 +126,5 @@ export const transferOwnership = asyncHandler(async (req, res) => {
     currentOwnerId,
     newOwnerId,
   );
-  res.status(200).json(new apiResponse(200, result.message));
+  res.status(200).json(new apiResponse(200, null, result.message));
 });

@@ -38,7 +38,11 @@ const authorizeManagerInvite = (req, res, next) => {
     return next();
   }
 
-  return authorizeWorkspacePermission("members.manageRoles")(req, res, next);
+  return authorizeWorkspacePermission("channelMembers.manageRoles")(
+    req,
+    res,
+    next,
+  );
 };
 
 router.use(workspaceRateLimiterMiddleware);
@@ -59,7 +63,7 @@ router.get("/:workspaceId/members", isMember, getWorkspaceMembers);
 router.post(
   "/:workspaceId/members/invite",
   isMember,
-  authorizeWorkspacePermission("members.invite"),
+  authorizeWorkspacePermission("channelMembers.invite"),
   authorizeManagerInvite,
   validate(inviteMemberSchema),
   inviteMember,
@@ -67,7 +71,7 @@ router.post(
 router.patch(
   "/:workspaceId/members/:userId",
   isMember,
-  authorizeWorkspacePermission("members.manageRoles"),
+  authorizeWorkspacePermission("channelMembers.manageRoles"),
   validate(updateMemberRoleSchema),
   updateMemberRole,
 );
