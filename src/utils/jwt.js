@@ -50,6 +50,7 @@ export const verifyAccessToken = (token) => {
   } catch (error) {
     logger.warn(`Invalid access token: ${error.message}`);
     throw new apiError(401, "Invalid or expired access token");
+
   }
 };
 
@@ -57,7 +58,9 @@ export const verifyRefreshToken = (token) => {
   try {
     return jwt.verify(token, REFRESH_TOKEN_SECRET);
   } catch (error) {
+
     logger.warn(`Invalid refresh token: ${error.message}`);
     throw new apiError(401, "Invalid or expired refresh token");
+
   }
 };
