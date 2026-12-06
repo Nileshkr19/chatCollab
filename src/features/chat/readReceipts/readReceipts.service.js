@@ -193,6 +193,8 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
 
       const unreadCount = await Message.countDocuments({
         channelId,
+        parentId: null,
+        senderId: { $ne: userId },
         isDeleted: false,
         $or: [
           { createdAt: { $gt: message.createdAt } },

@@ -3,11 +3,13 @@ import helmet from "helmet";
 import morgan from "morgan";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import multer from "multer";
 import logger from "./utils/logger.js";
 import { protect } from "./features/auth/auth.middleware.js";
 import authRoutes from "./features/auth/auth.routes.js";
 import workspaceRoutes from "./features/workspace/workspace.routes.js";
 import chatRoutes from "./features/chat/index.js";
+import notificationRoutes from "./features/notification/notification.routes.js";
 
 const app = express();
 
@@ -41,7 +43,8 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  const statusCode = err.statusCode || err.status || 500;
+  const isMulterError = err instanceof multer.MulterError;
+  const statusCode = isMulterError ? 400 : err.statusCode || err.status || 500;
   const message =
     statusCode >= 500 ? "Internal server error" : err.message || "Request failed";
 

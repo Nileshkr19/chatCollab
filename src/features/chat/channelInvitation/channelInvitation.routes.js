@@ -45,12 +45,14 @@ router.post(
 
 router.post(
   "/:invitationId/accept",
+  checkWorkspaceMembership,
   validate({ params: invitationParamsSchema }),
   acceptChannelInvitationController,
 );
 
 router.post(
   "/:invitationId/reject",
+  checkWorkspaceMembership,
   validate({ params: invitationParamsSchema }),
   rejectChannelInvitationController,
 );
@@ -64,7 +66,11 @@ router.post(
 
 router.get(
   "/",
-  validate({ query: invitationQuerySchema }),
+  checkWorkspaceMembership,
+  validate({
+    params: createChannelInvitationParamsSchema,
+    query: invitationQuerySchema,
+  }),
   getUserInvitationsController,
 );
 

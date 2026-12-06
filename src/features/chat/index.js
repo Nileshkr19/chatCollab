@@ -10,6 +10,7 @@ import reactionRoutes from "./reaction/reaction.routes.js";
 import readReceiptRoutes from "./readReceipts/readReceipts.routes.js";
 import userPresenceRoutes from "./userPresence/userPresence.routes.js";
 import directMessageRoutes from "./directMessage/directMessage.routes.js";
+import permissionRoutes from "@common/permission/permission.routes.js";
 
 const router = express.Router({ mergeParams: true });
 
@@ -82,5 +83,11 @@ router.use("/channels/:channelId/read-receipts", readReceiptRoutes);
  * Base: /workspaces/:workspaceId/chat
  */
 router.use("/", userPresenceRoutes);
+
+/**
+ * Channel Permission Routes
+ * Base: /workspaces/:workspaceId/chat/permissions
+ */
+router.use("/permissions", permissionRoutes);
 
 export default router;
