@@ -19,25 +19,31 @@ enum authProvider {
 }
 
 model User {
-  id          String       @id @default(uuid())
-  firstName   String
-  lastName    String
-  username    String       @unique
-  avatar_url  String?
-  email       String       @unique
-  password    String?
-  provider    authProvider @default(LOCAL)
-  status      userStatus   @default(ACTIVE)
-  is_verified Boolean      @default(false)
-  last_seen   DateTime?
-  created_at  DateTime     @default(now())
-  updated_at  DateTime     @updatedAt
-  deleted_at  DateTime?
+  id           String       @id @default(uuid())
+  firstName    String
+  lastName     String
+  username     String       @unique
+  avatar_url   String?
+  avatarKey    String?
+  bio          String?
+  title        String?
+  customStatus String?
+  statusEmoji  String?
+  email        String       @unique
+  password     String?
+  provider     authProvider @default(LOCAL)
+  status       userStatus   @default(ACTIVE)
+  is_verified  Boolean      @default(false)
+  last_seen    DateTime?
+  created_at   DateTime     @default(now())
+  updated_at   DateTime     @updatedAt
+  deleted_at   DateTime?
 
   ownedWorkspaces         Workspace[]             @relation("OwnedWorkspaces")
   workspaceMembers        WorkspaceMember[]
   notifications           Notification[]
   notificationPreferences NotificationPreference?
+  uiPreferences           UserPreference?
 }
 
 enum WorkspaceRole {
@@ -128,6 +134,32 @@ model NotificationPreference {
   timezone          String  @default("UTC")
 
   updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum ThemePreference {
+  SYSTEM
+  LIGHT
+  DARK
+}
+
+enum MessageDensity {
+  COMFORTABLE
+  COMPACT
+}
+
+model UserPreference {
+  id                   String          @id @default(uuid())
+  userId               String          @unique
+  theme                ThemePreference @default(SYSTEM)
+  messageDensity       MessageDensity  @default(COMFORTABLE)
+  sidebarCollapsed     Boolean         @default(false)
+  soundEnabled         Boolean         @default(true)
+  desktopNotifications Boolean         @default(true)
+  enterToSend          Boolean         @default(true)
+  language             String          @default("en")
+  updatedAt            DateTime        @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
