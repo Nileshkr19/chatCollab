@@ -52,6 +52,17 @@ export const CHANNEL_PERMISSION_GROUPS = {
   moderation: ["mute", "ban"],
   reactions: ["add", "removeOwn", "removeAll"],
   threads: ["create", "reply"],
+  tasks: [
+    "create",
+    "updateOwn",
+    "updateAll",
+    "deleteOwn",
+    "deleteAll",
+    "assign",
+    "changeStatus",
+    "comment",
+    "deleteCommentAll",
+  ],
 };
 
 export const DEFAULT_CHANNEL_PERMISSIONS = {
@@ -86,6 +97,17 @@ export const DEFAULT_CHANNEL_PERMISSIONS = {
       create: true,
       reply: true,
     },
+    tasks: {
+      create: true,
+      updateOwn: true,
+      updateAll: true,
+      deleteOwn: true,
+      deleteAll: true,
+      assign: true,
+      changeStatus: true,
+      comment: true,
+      deleteCommentAll: true,
+    },
   },
 
   MANAGER: {
@@ -119,6 +141,17 @@ export const DEFAULT_CHANNEL_PERMISSIONS = {
       create: true,
       reply: true,
     },
+    tasks: {
+      create: true,
+      updateOwn: true,
+      updateAll: true,
+      deleteOwn: true,
+      deleteAll: false,
+      assign: true,
+      changeStatus: true,
+      comment: true,
+      deleteCommentAll: false,
+    },
   },
 
   MEMBER: {
@@ -151,6 +184,17 @@ export const DEFAULT_CHANNEL_PERMISSIONS = {
     threads: {
       create: true,
       reply: true,
+    },
+    tasks: {
+      create: true,
+      updateOwn: true,
+      updateAll: false,
+      deleteOwn: true,
+      deleteAll: false,
+      assign: false,
+      changeStatus: true,
+      comment: true,
+      deleteCommentAll: false,
     },
   },
 };
