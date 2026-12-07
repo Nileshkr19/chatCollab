@@ -10,6 +10,7 @@ let workspaceRateLimiter = null;
 let chatRateLimiter = null;
 let presenceRefreshLimiter = null;
 let notificationRateLimiter = null;
+let userRateLimiter = null;
 
 const createRateLimiter = ({ windowMs, max, message, prefix }) => {
   // Bypass rate limiting in development
@@ -92,6 +93,13 @@ export const initializeRateLimiters = () => {
     message: "Too many notification requests, please try again later",
     prefix: "notification",
   });
+
+  userRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 120,
+    message: "Too many user profile requests, please try again later",
+    prefix: "user",
+  });
 };
 
 // Export wrapper functions
@@ -102,3 +110,4 @@ export const getWorkspaceRateLimiter = () => workspaceRateLimiter;
 export const getChatRateLimiter = () => chatRateLimiter;
 export const getPresenceRefreshLimiter = () => presenceRefreshLimiter;
 export const getNotificationRateLimiter = () => notificationRateLimiter;
+export const getUserRateLimiter = () => userRateLimiter;

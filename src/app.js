@@ -11,6 +11,7 @@ import authRoutes from "./features/auth/auth.routes.js";
 import workspaceRoutes from "./features/workspace/workspace.routes.js";
 import chatRoutes from "./features/chat/index.js";
 import notificationRoutes from "./features/notification/notification.routes.js";
+import userRoutes from "./features/user/user.routes.js";
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/workspaces", apiLimiter, protect, workspaceRoutes);
 app.use("/api/workspaces/:workspaceId/chat", chatRoutes);
 app.use("/api/notifications", apiLimiter, protect, notificationRoutes);
+app.use("/api/users", apiLimiter, protect, userRoutes);
 app.get("/health", (req, res) => {
   res.status(200).json({ status: "ok" });
 });
