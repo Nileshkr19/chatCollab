@@ -1,198 +1,113 @@
-# Collabify - Server
+# chatCollab — Server
 
-A full-stack real-time chat and project collaboration platform. Teams can communicate through channels and direct messages, while managers can assign tasks, track progress, and manage deadlines — all in one place.
+Backend API and real-time WebSocket server for **chatCollab**, a multi-tenant team collaboration platform combining real-time channels and direct messaging, workspace RBAC and configurable permissions, channel-scoped Kanban task tracking, global search, file/avatar storage, and background notification delivery.
 
 **📚 Documentation Navigation:**
 
-- 🏗️ [System Architecture](./ARCHITECTURE.md) — Complete system design, data flow, and technical decisions
-- 👤 [Authentication](./src/features/auth/README.md) — User registration, login, sessions
-- 💬 [Chat](./src/features/chat/README.md) — Real-time messaging, channels, reactions
-- 👥 [Workspace](./src/features/workspace/README.md) — Team management, roles, invitations
-- 📋 [Tasks](./src/features/tasks/README.md) — Task management, Kanban board, deadlines
-- 🔔 [Notifications](./src/features/notification/README.md) — Alerts, preferences, email delivery
+- 🏗️ [System Architecture](./ARCHITECTURE.md) — System design, data flow, and architectural decisions
+- 👤 [Authentication](./src/features/auth/README.md) — Registration, login, JWT tokens, email verification, password reset
+- 👥 [Workspaces](./src/features/workspace/README.md) — Multi-tenant teams, invitations, roles, ownership transfer
+- 💬 [Chat](./src/features/chat/README.md) — Real-time messaging, group channels, DMs, threads, attachments, reactions, presence
+- 📋 [Tasks](./src/features/tasks/README.md) — Channel-scoped tasks, Kanban board, subtasks, comments, activity log
+- 🔔 [Notifications](./src/features/notification/README.md) — In-app bell, preferences, quiet hours, email delivery via BullMQ
 
 ---
 
 ## Features
 
-### 💬 [Chat](./src/features/chat/README.md)
+### 👤 Authentication
+- JWT access & refresh token authentication (`bcryptjs` password hashing)
+- Email verification, password reset flows, and Redis-backed refresh token rotation
+- Single-session logout and logout-all-devices
 
-- Real-time messaging with Socket.IO
-- Group channels and direct messages
-- Threaded replies and emoji reactions
-- File and media sharing
-- Read receipts and typing indicators
-- Message search and pinning
-- User presence tracking (Redis)
+### 👥 Workspaces & Permissions
+- Multi-tenant workspaces with role hierarchy (`OWNER`, `MANAGER`, `MEMBER`, `GUEST`)
+- Member invitations, role updates, and ownership transfer
+- Configurable workspace and per-channel permissions cached in Redis and stored in MongoDB
 
-### 📋 [Tasks](./src/features/tasks/README.md)
+### 💬 Real-Time Chat
+- Group channels (public/private, archived/removed states) and 1-to-1 direct messages (`DM`)
+- Socket.IO messaging, threaded replies, emoji reactions, pinning, and message editing/soft deletion
+- File/media attachments stored in Supabase Storage with orphan cleanup workers
+- Read receipts, typing indicators (`5s` TTL), and Redis-backed user presence
 
-- Assign tasks to team members with deadlines
-- Kanban board with drag-and-drop
-- Subtasks, priorities, and task dependencies
-- Manager dashboard with progress tracking
-- Deadline reminders and overdue alerts
-- Activity log and audit trail
+### 📋 Tasks & Kanban Board
+- Channel-scoped tasks (`GROUP` channels only) with statuses (`TODO`, `IN_PROGRESS`, `REVIEW`, `DONE`), priorities (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), and deadlines
+- Kanban board view (`GET /board`) with concurrency-safe `boardPosition` ordering
+- Multiple assignees (validated against active channel/workspace/user membership), subtasks with automatic `completionPercentage`, soft-deletable comments, and `TaskActivity` audit history
+- Real-time `task:*` Socket.IO broadcasts and task assignment/update/completion notifications
 
-### 👤 [Authentication](./src/features/auth/README.md)
+### 🔔 Notifications & Background Jobs
+- In-app notification feed, unread count tracking, read/mark-all-read, and 7-day TTL cleanup
+- User preferences (`inAppEnabled`, per-event email/push flags, timezone-aware quiet hours)
+- Redis + BullMQ queue for async dispatch and transactional email delivery via Resend
 
-- JWT authentication with secure password hashing
-- User registration and email verification
-- Session management with Redis
-- Password reset via email
-- Token refresh mechanism
-
-### 👥 [Workspace](./src/features/workspace/README.md)
-
-- Workspace-based multi-team support
-- Role-based access control (Owner → Manager → Member → Guest)
-- Email invitations with role pre-assignment
-- Member management and activity tracking
-
-### 🔔 [Notifications](./src/features/notification/README.md)
-
-- In-app notifications with Socket.IO
-- Email digests and transactional emails
-- Notification preferences & quiet hours
-- Delivery tracking and retry logic
-- Daily digest and real-time alerts
+### 🔍 Global Search & User Profiles
+- Workspace-scoped global search across messages, files, channels, DMs, and users (`/api/workspaces/:workspaceId/search`)
+- User profile updates, password changes, Supabase avatar uploads, and UI preferences (`/api/users`)
 
 ---
 
 ## Tech Stack
 
-### Frontend
-
-| Tech             | Purpose                 |
-| ---------------- | ----------------------- |
-| React + Vite     | UI framework            |
-| Tailwind CSS     | Styling                 |
-| Socket.IO client | Real-time events        |
-| TanStack Query   | Server state & caching  |
-| Zustand          | Global state management |
-
-### Backend
-
-| Tech              | Purpose              |
-| ----------------- | -------------------- |
-| Node.js + Express | REST API             |
-| Socket.IO         | Real-time messaging  |
-| Prisma ORM        | PostgreSQL queries   |
-| Mongoose          | MongoDB queries      |
-| Bull + Redis      | Background job queue |
-| JWT + bcryptjs    | Authentication       |
-| Winston + Morgan  | Logging              |
-
-### Databases
-
-| Database          | Used for                                       |
-| ----------------- | ---------------------------------------------- |
-| MongoDB           | Messages, threads, reactions, read receipts    |
-| PostgreSQL (Neon) | Users, workspaces, tasks, roles, notifications |
-| Redis             | Sessions, typing indicators, job queue         |
+| Layer | Technology |
+|---|---|
+| **Runtime & Framework** | Node.js (ESM), Express 5 |
+| **Real-Time** | Socket.IO |
+| **PostgreSQL + ORM** | Neon / PostgreSQL, Prisma ORM (`@prisma/client` + `@prisma/adapter-pg`) |
+| **MongoDB + ODM** | MongoDB, Mongoose |
+| **Cache, Presence & Queues** | Redis (`ioredis`), BullMQ, `rate-limit-redis` |
+| **Validation & Security** | Zod, Helmet, CORS, Express Rate Limit, JWT, bcryptjs |
+| **Storage & Email** | Supabase Storage (`@supabase/supabase-js`), Multer, Resend |
+| **Logging** | Winston, Morgan |
 
 ---
 
 ## Project Structure
 
-```
-server/
-├── ARCHITECTURE.md            # 🏗️ Complete system design & data flow
-│
-├── src/
-│   ├── app.js                 # Express app initialization
-│   ├── server.js              # Server entry point
-│   │
-│   ├── config/
-│   │   ├── connectMongoDB.js  # MongoDB connection
-│   │   ├── connectPostgres.js # PostgreSQL (Neon) connection
-│   │   └── connectRedis.js    # Redis connection & client
-│   │
-│   ├── features/              # Feature modules (see docs below)
-│   │   │
-│   │   ├── auth/              # 👤 Authentication & Sessions
-│   │   │   ├── README.md      # ← Feature Documentation
-│   │   │   ├── auth.controller.js
-│   │   │   ├── auth.service.js
-│   │   │   ├── auth.routes.js
-│   │   │   ├── auth.middleware.js
-│   │   │   └── auth.validation.js
-│   │   │
-│   │   ├── chat/              # 💬 Real-time Chat
-│   │   │   ├── README.md      # ← Feature Documentation
-│   │   │   ├── chat.service.js
-│   │   │   ├── models/        # MongoDB models
-│   │   │   │   ├── channel.models.js
-│   │   │   │   ├── message.models.js
-│   │   │   │   ├── reaction.models.js
-│   │   │   │   └── readReceipts.models.js
-│   │   │   └── services/
-│   │   │       └── presence.service.js  # Redis-based user presence
-│   │   │
-│   │   ├── workspace/         # 👥 Team Management
-│   │   │   ├── README.md      # ← Feature Documentation
-│   │   │   ├── workspace.controller.js
-│   │   │   ├── workspace.service.js
-│   │   │   ├── workspace.routes.js
-│   │   │   └── workspace.middleware.js
-│   │   │
-│   │   ├── tasks/             # 📋 Task Management
-│   │   │   ├── README.md      # ← Feature Documentation
-│   │   │   ├── task.controller.js
-│   │   │   ├── task.service.js
-│   │   │   ├── task.routes.js
-│   │   │   └── task.middleware.js
-│   │   │
-│   │   └── notification/      # 🔔 Notifications
-│   │       ├── README.md      # ← Feature Documentation
-│   │       ├── notification.controller.js
-│   │       ├── notification.service.js
-│   │       ├── notification.routes.js
-│   │       └── notification.middleware.js
-│   │
-│   ├── socket/                # WebSocket event handlers
-│   │   └── (Socket.IO integration)
-│   │
-│   ├── middleware/            # Express middleware
-│   │   ├── rateLimitter.middleware.js
-│   │   └── validate.middleware.js
-│   │
-│   ├── jobs/                  # Bull background jobs
-│   │   └── (Scheduled tasks)
-│   │
-│   └── utils/                 # Shared utilities
-│       ├── logger.js          # Winston logger with Morgan
-│       ├── apiError.js        # Standardized error handling
-│       ├── asyncHandler.js    # Express error wrapper
-│       ├── jwt.js             # Token generation/verification
-│       ├── password.js        # Password hashing/verification
-│       ├── tokens.js          # Token utilities
-│       ├── sendEmail.js       # Email delivery
-│       └── apiResponse.js     # Standardized API responses
-│
+```text
+chatCollab/
+├── ARCHITECTURE.md                  # System architecture overview
 ├── prisma/
-│   ├── schema.prisma          # PostgreSQL schema (Neon)
-│   ├── migrations/            # Database migration history
-│   └── [generated files]
-│
-├── .env.example               # Environment variables template
-├── package.json               # Dependencies & scripts
-└── README.md                  # This file
+│   ├── schema.prisma                # PostgreSQL schema (Users, Workspaces, Tasks, Notifications)
+│   └── migrations/                  # Prisma migration history
+├── scripts/
+│   └── migration/                   # Maintenance / data migration scripts
+├── src/
+│   ├── app.js                       # Express app, middleware, API route mounting & error handler
+│   ├── server.js                    # HTTP server, DB/Redis bootstrap, Socket.IO & BullMQ workers
+│   ├── path-alias-loader.js         # Node ESM path alias loader (@config, @features, @common, ...)
+│   ├── common/
+│   │   └── permission/              # Configurable workspace & channel permission models/middleware
+│   ├── config/
+│   │   ├── connectMongoDB.js        # MongoDB connection
+│   │   ├── connectPostgres.js       # PostgreSQL + Prisma client setup
+│   │   ├── connectRedis.js          # Redis client initialization
+│   │   └── storage.js               # Supabase storage client & upload/delete helpers
+│   ├── features/
+│   │   ├── auth/                    # Authentication & tokens
+│   │   ├── chat/                    # Channels, DMs, messages, attachments, reactions, read receipts, presence
+│   │   ├── notification/            # Notifications, preferences, BullMQ queue & cleanup worker
+│   │   ├── search/                  # Workspace-scoped global search
+│   │   ├── tasks/                   # Tasks, Kanban board, assignments, subtasks, comments, activity & tests
+│   │   ├── user/                    # Profiles, avatars & UI preferences
+│   │   └── workspace/               # Workspaces & membership management
+│   ├── middleware/
+│   │   ├── rateLimitter.middleware.js # Redis-backed per-route rate limiters
+│   │   └── validate.middleware.js     # Zod request validation middleware
+│   ├── realtime/
+│   │   ├── websocket.server.js      # Socket.IO server initialization
+│   │   ├── websocket.auth.js        # Socket JWT authentication
+│   │   ├── websocket.access.js      # Channel access verification & revocation
+│   │   ├── websocket.handlers.js    # channel:join, channel:leave, typing:started, typing:stopped
+│   │   ├── websocket.events.js      # Server broadcast event constants & room emitters
+│   │   ├── websocket.presence.js    # Online/offline Socket.IO presence hooks
+│   │   ├── websocket.rooms.js       # workspace:<id>, channel:<id>, user:<id> room helpers
+│   │   └── websocket.helper.js      # Room membership helpers
+│   └── utils/                       # apiError, apiResponse, asyncHandler, cache, jwt, logger, sendEmail, etc.
+├── package.json
+└── README.md
 ```
-
-### Quick Navigation to Feature Docs
-
-Each feature module has its own comprehensive README:
-
-| Feature          | Documentation                                                   | Purpose                                |
-| ---------------- | --------------------------------------------------------------- | -------------------------------------- |
-| 👤 Auth          | [auth/README.md](./src/features/auth/README.md)                 | Registration, login, sessions, JWT     |
-| 💬 Chat          | [chat/README.md](./src/features/chat/README.md)                 | Messaging, channels, real-time updates |
-| 👥 Workspace     | [workspace/README.md](./src/features/workspace/README.md)       | Team management, roles, members        |
-| 📋 Tasks         | [tasks/README.md](./src/features/tasks/README.md)               | Task CRUD, assignments, Kanban board   |
-| 🔔 Notifications | [notification/README.md](./src/features/notification/README.md) | Alerts, preferences, delivery          |
-
-**→ [View System Architecture](./ARCHITECTURE.md)** for complete data flow, database design, and scalability patterns.
 
 ---
 
@@ -200,215 +115,201 @@ Each feature module has its own comprehensive README:
 
 ### Prerequisites
 
-- Node.js 18+
-- MongoDB (local or [MongoDB Atlas](https://www.mongodb.com/atlas))
-- PostgreSQL ([Neon](https://neon.tech) recommended — free tier available)
-- Redis (local or [Upstash](https://upstash.com) — free tier available)
+- **Node.js 20+** (tested on Node v24 with ESM loader)
+- **PostgreSQL** (e.g. [Neon](https://neon.tech))
+- **MongoDB** (local or [MongoDB Atlas](https://www.mongodb.com/atlas))
+- **Redis** (local or [Upstash](https://upstash.com))
+- **Supabase** project buckets (for avatars and chat attachments) & **Resend** API key (for transactional emails)
 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/yourusername/collabify.git
-cd collabify
+git clone https://github.com/Nileshkr19/chatCollab.git
+cd chatCollab
 ```
 
-### 2. Set up the server
+### 2. Install dependencies
 
 ```bash
-cd server
 npm install
 ```
 
-Copy the example env file and fill in your values:
+### 3. Configure environment variables
+
+Create a `.env` file in the repository root with the variables below:
+
+| Variable | Required | Description |
+|---|---|---|
+| `PORT` | No | HTTP server port (default `3000`) |
+| `NODE_ENV` | No | `development` or `production` (`development` bypasses rate limiting) |
+| `DATABASE_URL` | Yes | PostgreSQL connection string for Prisma |
+| `MONGODB_URI` | Yes | MongoDB connection string |
+| `REDIS_URL` | Yes | Redis connection URI |
+| `JWT_ACCESS_TOKEN` | Yes | Secret used to sign/verify JWT access tokens |
+| `JWT_ACCESS_TOKEN_EXPIRATION` | No | Access token TTL (default `15m`) |
+| `JWT_REFRESH_TOKEN` | Yes | Secret used to sign/verify JWT refresh tokens |
+| `JWT_REFRESH_TOKEN_EXPIRATION` | No | Refresh token TTL (default `7d`) |
+| `CLIENT_URL` | No | Allowed CORS origin for API & Socket.IO (default `http://localhost:5173`) |
+| `FRONTEND_URL` | No | Frontend base URL used in email verification/invite links |
+| `RESEND_API_KEY` | Yes | Resend API key for email delivery |
+| `EMAIL_FROM` | No | Sender address for outgoing emails |
+| `SUPABASE_URL` | Yes | Supabase project URL for object storage |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase service-role key for uploads/deletions |
+| `SUPABASE_AVATARS_BUCKET` | No | Bucket name for user avatars |
+| `SUPABASE_ATTACHMENTS_BUCKET` | No | Bucket name for chat attachments |
+
+### 4. Generate Prisma client & sync PostgreSQL schema
 
 ```bash
-cp .env.example .env
-```
-
-| Variable         | Description                                          |
-| ---------------- | ---------------------------------------------------- |
-| `PORT`           | Server port (default 3003)                           |
-| `MONGODB_URI`    | MongoDB connection string                            |
-| `DATABASE_URL`   | Neon PostgreSQL pooled connection URL                |
-| `DIRECT_URL`     | Neon PostgreSQL direct connection URL                |
-| `JWT_SECRET`     | Secret key for signing JWT tokens                    |
-| `JWT_EXPIRES_IN` | Token expiry duration (e.g. `7d`)                    |
-| `CLIENT_URL`     | Frontend URL for CORS (e.g. `http://localhost:5173`) |
-
-### 3. Set up the database
-
-Generate the Prisma client and push the schema:
-
-```bash
+npx prisma validate
 npx prisma generate
 npx prisma db push
 ```
 
-### 4. Start the server
+### 5. Start the server
 
 ```bash
 npm run dev
 ```
 
-Server runs at `http://localhost:3003`. Health check at `http://localhost:3003/health`.
-
-### 5. Set up the client
-
-```bash
-cd ../client
-npm install
-npm run dev
-```
-
-Client runs at `http://localhost:5173`.
+The server starts on `http://localhost:3000` (or your configured `PORT`). Health check: `GET /health`.
 
 ---
 
-## 📚 Documentation Guide
+## Database Overview
 
-### For Different Audiences
+### PostgreSQL (Prisma)
+- `User`, `UserPreference`
+- `Workspace`, `WorkspaceMember`
+- `Task`, `TaskAssignment`, `Subtask`, `TaskComment`, `TaskActivity`
+- `Notification`, `NotificationPreference`
 
-**I want to...**
+### MongoDB (Mongoose)
+- `Channel`, `ChannelMember`, `ChannelInvitation`
+- `Message`, `MessageAttachment`, `Reaction`, `ReadReceipt`
+- `ChatPermission`, `WorkspacePermission`
 
-- **Understand the overall system** → Read [ARCHITECTURE.md](./ARCHITECTURE.md)
-- **Learn about a specific feature** → Click the feature link below:
-  - [👤 Authentication](./src/features/auth/README.md)
-  - [💬 Chat](./src/features/chat/README.md)
-  - [👥 Workspace](./src/features/workspace/README.md)
-  - [📋 Tasks](./src/features/tasks/README.md)
-  - [🔔 Notifications](./src/features/notification/README.md)
-- **Understand data flow** → See [ARCHITECTURE.md - Data Flow](./ARCHITECTURE.md#data-flow) section
-- **Set up the project** → Continue reading below (Getting Started)
-- **Find API endpoints** → See [ARCHITECTURE.md - API Overview](./ARCHITECTURE.md#api-overview) or feature docs
-
-### Documentation Structure
-
-```
-README.md (you are here)
-  └── Quick start & project overview
-
-ARCHITECTURE.md
-  └── System design & technical decisions
-      ├── High-level architecture
-      ├── Data flow examples
-      ├── Database schema
-      ├── Real-time communication
-      └── Scalability patterns
-
-src/features/[feature]/README.md
-  └── Feature-specific documentation
-      ├── Quick start examples
-      ├── Core services & methods
-      ├── API endpoints
-      ├── Socket.IO events
-      ├── Error handling
-      ├── Performance tips
-      └── Testing examples
-```
-
----
-
-## Database Schema
-
-### MongoDB collections
-
-- `channels` — group channels and DMs
-- `messages` — all messages and threaded replies (via `parentId`)
-- `reactions` — emoji reactions per message
-- `read_receipts` — last read position per user per channel
-
-### PostgreSQL tables
-
-- `users` — accounts and auth
-- `workspaces` — top-level team containers
-- `workspace_members` — user↔workspace with roles
-- `invitations` — pending email invites
-- `tasks` — assigned work items with deadlines
-- `subtasks` — breakdown of tasks
-- `task_assignments` — task↔member mapping
-- `notifications` — in-app alerts
-
-### Redis key patterns
-
-- `session:{userId}:{tokenId}` — auth session cache (TTL 7d)
-- `typing:{channelId}:{userId}` — typing indicator (TTL 5s)
+### Redis Key Patterns (`src/utils/redisKey.js`)
+- `refresh:{userId}:{tokenId}`, `pending:user:{hashedToken}`, `verify:token:{hashedToken}`, `reset:token:{hashedToken}`
+- `cache:workspace:{workspaceId}`, `cache:channel:{channelId}`, `cache:permissions:{workspaceId}:{role}`, `cache:workspace-permissions:{workspaceId}:{role}`
+- `presence:{workspaceId}:{userId}`, `typing:{channelId}:{userId}`, `rl:{prefix}:{key}`
 
 ---
 
 ## API Overview
 
-```
+Base route mounts in [`src/app.js`](./src/app.js):
+
+```text
+GET    /health
+
+# Authentication
 POST   /api/auth/register
 POST   /api/auth/login
+POST   /api/auth/refresh-token
 POST   /api/auth/logout
+POST   /api/auth/logout-all
+POST   /api/auth/verify-email
+POST   /api/auth/forgot-password
+POST   /api/auth/reset-password
+GET    /api/auth/me
 
-GET    /api/workspaces
+# Users & Preferences
+GET    /api/users/me
+PATCH  /api/users/me
+PATCH  /api/users/me/password
+POST   /api/users/me/avatar
+DELETE /api/users/me/avatar
+GET    /api/users/me/preferences
+PATCH  /api/users/me/preferences
+GET    /api/users/:userId
+
+# Workspaces & Search
 POST   /api/workspaces
-GET    /api/workspaces/:id/members
+GET    /api/workspaces
+GET    /api/workspaces/:workspaceId
+PATCH  /api/workspaces/:workspaceId
+DELETE /api/workspaces/:workspaceId
+GET    /api/workspaces/:workspaceId/search?q=...
 
-GET    /api/channels
-POST   /api/channels
-GET    /api/channels/:id/messages
+# Chat & Channel Tasks
+/api/workspaces/:workspaceId/chat/channels
+/api/workspaces/:workspaceId/chat/dms
+/api/workspaces/:workspaceId/chat/permissions
+/api/workspaces/:workspaceId/chat/channels/:channelId/members
+/api/workspaces/:workspaceId/chat/channels/:channelId/messages
+/api/workspaces/:workspaceId/chat/channels/:channelId/attachments
+/api/workspaces/:workspaceId/chat/channels/:channelId/read-receipts
+/api/workspaces/:workspaceId/chat/channels/:channelId/tasks
+/api/workspaces/:workspaceId/chat/channels/:channelId/tasks/board
 
-GET    /api/tasks
-POST   /api/tasks
-PATCH  /api/tasks/:id
-DELETE /api/tasks/:id
+# Notifications
+GET    /api/notifications
+GET    /api/notifications/unread-count
+GET    /api/notifications/preferences
+PATCH  /api/notifications/preferences
+POST   /api/notifications/mark-all-read
+PATCH  /api/notifications/:notificationId
+DELETE /api/notifications/:notificationId
 ```
+
+See each feature's README for full payloads, validation rules, and query parameters.
 
 ---
 
-## Socket Events
+## Socket.IO Events
 
-```
-# Client → Server
-join_channel          join a channel room
-send_message          send a new message
-typing_start          user started typing
-typing_stop           user stopped typing
+### Client → Server
+- `channel:join` — Verify channel access and join `channel:<channelId>` room
+- `channel:leave` — Leave `channel:<channelId>` room and clear typing timer
+- `typing:started` — Broadcast typing state in channel (`5s` auto-stop timer)
+- `typing:stopped` — Clear typing indicator
 
-# Server → Client
-new_message           broadcast message to channel
-user_typing           notify others of typing
-message_read          read receipt update
-task_updated          live task status change
-notification          new notification for user
-```
+### Server → Client
+- **Chat & Messaging**: `dm:created`, `message:created`, `message:updated`, `message:deleted`, `messages:deleted`, `reaction:added`, `reaction:removed`, `read_receipt:created`, `read_receipt:updated`, `typing:started`, `typing:stopped`, `presence:updated`
+- **Tasks**: `task:created`, `task:updated`, `task:deleted`, `task:assignee_added`, `task:assignee_removed`, `task:status_changed`, `task:comment_created`, `task:board_updated`
+- **Notifications & User**: `notification:created`, `notification:read`, `notification:all_read`, `notification:deleted`, `user:profile_updated`, `user:preferences_updated`
 
 ---
 
-## Scripts
+## Scripts & Testing
 
 ```bash
-# Server
-npm run dev         # start with nodemon (development)
-npm start           # start without nodemon (production)
+# Start development server
+npm run dev
 
-# Prisma
-npx prisma generate          # regenerate Prisma client
-npx prisma db push           # push schema changes (development)
-npx prisma migrate dev       # create a named migration
-npx prisma migrate deploy    # apply migrations (production)
-npx prisma studio            # open visual DB browser
+# Start production server
+npm start
+
+# Validate & manage Prisma schema
+npx prisma validate
+npx prisma generate
+npx prisma db push
+npx prisma migrate deploy
+npx prisma studio
+
+# Run Tasks unit & integration test suites
+node --loader ./src/path-alias-loader.js --test src/features/tasks/tests/*.test.js
 ```
 
 ---
 
 ## Roadmap
 
-- [x] Project setup and database connections
-- [ ] Authentication (register, login, JWT)
-- [ ] Workspace and member management
-- [ ] Real-time chat with Socket.IO
-- [ ] File uploads (S3 / Cloudflare R2)
-- [ ] Task management and Kanban board
-- [ ] Notifications and deadline reminders
-- [ ] Manager dashboard and analytics
-- [ ] React frontend
-- [ ] Deployment
+- [x] Project setup & multi-database connections (PostgreSQL, MongoDB, Redis)
+- [x] Authentication (register, login, JWT rotation, verification, password reset)
+- [x] Workspace management, RBAC & configurable channel permissions
+- [x] Real-time chat (channels, DMs, threads, reactions, read receipts, presence)
+- [x] File & avatar uploads (Supabase Storage + cleanup workers)
+- [x] Channel-scoped task management, Kanban board, subtasks, comments & activity history
+- [x] Notifications, preferences, quiet hours & BullMQ email dispatch
+- [x] Workspace-scoped global search & user preferences
+- [ ] React + Vite frontend application (upcoming)
+- [ ] Deadline reminders, manager analytics dashboard & global task search
+- [ ] Production deployment
 
 ---
 
 ## License
 
-MIT
+ISC
