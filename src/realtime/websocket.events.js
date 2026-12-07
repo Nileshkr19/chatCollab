@@ -18,6 +18,8 @@ export const SOCKET_EVENTS = {
   NOTIFICATION_READ: "notification:read",
   NOTIFICATION_ALL_READ: "notification:all_read",
   NOTIFICATION_DELETED: "notification:deleted",
+  USER_PROFILE_UPDATED: "user:profile_updated",
+  USER_PREFERENCES_UPDATED: "user:preferences_updated",
   TASK_UPDATED: "task:updated",
 };
 

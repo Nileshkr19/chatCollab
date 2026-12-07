@@ -12,7 +12,9 @@ if (!supabaseUrl || !supabaseKey) {
 
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const BUCKET_NAME = "attachments";
+const ATTACHMENTS_BUCKET =
+  process.env.SUPABASE_ATTACHMENTS_BUCKET || "attachments";
+const AVATARS_BUCKET = process.env.SUPABASE_AVATARS_BUCKET || "avatars";
 const DELETE_CHUNK_SIZE = 100;
 
 const validateStorageKey = (key) => {
@@ -31,71 +33,130 @@ const validateStorageKey = (key) => {
   }
 };
 
-export const storageProvider = {
-  async upload(key, file, mimeType) {
-    validateStorageKey(key);
+export const createStorageProvider = (
+  bucketName,
+  bucketOptions = { public: true },
+) => {
+  let bucketEnsured = false;
+  let ensurePromise = null;
 
-    const { data, error } = await supabase.storage
-      .from(BUCKET_NAME)
-      .upload(key, file, {
-        contentType: mimeType,
-        upsert: false,
-      });
+  const ensureBucket = async () => {
+    if (bucketEnsured) return;
+    if (ensurePromise) return ensurePromise;
 
-    if (error || !data) {
-      logger.error(
-        `Failed to upload file to Supabase Storage: ${
-          error?.message || "No upload data returned"
-        }`,
-      );
+    ensurePromise = (async () => {
+      try {
+        const { data, error } = await supabase.storage.getBucket(bucketName);
 
-      throw error || new Error("Storage upload returned no data");
-    }
+        if (data && !error) {
+          bucketEnsured = true;
+          return;
+        }
 
-    logger.info(`File uploaded to Supabase Storage with key: ${key}`);
-
-    return data;
-  },
-
-  getPublicUrl(key) {
-    validateStorageKey(key);
-
-    const { data } = supabase.storage.from(BUCKET_NAME).getPublicUrl(key);
-
-    if (!data?.publicUrl) {
-      throw new Error("Failed to generate attachment public URL");
-    }
-
-    return data.publicUrl;
-  },
-
-  async delete(key) {
-    return this.deleteMany([key]);
-  },
-
-  async deleteMany(keys) {
-    if (!Array.isArray(keys) || keys.length === 0) {
-      return;
-    }
-
-    const uniqueKeys = [...new Set(keys)];
-
-    uniqueKeys.forEach(validateStorageKey);
-
-    for (let i = 0; i < uniqueKeys.length; i += DELETE_CHUNK_SIZE) {
-      const chunk = uniqueKeys.slice(i, i + DELETE_CHUNK_SIZE);
-
-      const { error } = await supabase.storage.from(BUCKET_NAME).remove(chunk);
-
-      if (error) {
-        logger.error(
-          `Failed to delete files from Supabase Storage: ${error.message}`,
+        const { error: createError } = await supabase.storage.createBucket(
+          bucketName,
+          bucketOptions,
         );
 
-        throw error;
-      }
-    }
+        if (
+          createError &&
+          !createError.message?.toLowerCase().includes("already exists")
+        ) {
+          throw createError;
+        }
 
-    logger.info(`Files deleted from Supabase Storage: ${uniqueKeys.length}`);
-  },
+        logger.info(`Created Supabase Storage bucket: ${bucketName}`);
+        bucketEnsured = true;
+      } finally {
+        if (!bucketEnsured) {
+          ensurePromise = null;
+        }
+      }
+    })();
+
+    return ensurePromise;
+  };
+
+  return {
+    async upload(key, file, mimeType) {
+      validateStorageKey(key);
+      await ensureBucket();
+
+      const { data, error } = await supabase.storage
+        .from(bucketName)
+        .upload(key, file, {
+          contentType: mimeType,
+          upsert: false,
+        });
+
+      if (error || !data) {
+        logger.error(
+          `Failed to upload file to Supabase Storage (${bucketName}): ${
+            error?.message || "No upload data returned"
+          }`,
+        );
+
+        throw error || new Error("Storage upload returned no data");
+      }
+
+      logger.info(
+        `File uploaded to Supabase Storage (${bucketName}) with key: ${key}`,
+      );
+
+      return data;
+    },
+
+    getPublicUrl(key) {
+      validateStorageKey(key);
+
+      const { data } = supabase.storage.from(bucketName).getPublicUrl(key);
+
+      if (!data?.publicUrl) {
+        throw new Error("Failed to generate file public URL");
+      }
+
+      return data.publicUrl;
+    },
+
+    async delete(key) {
+      return this.deleteMany([key]);
+    },
+
+    async deleteMany(keys) {
+      if (!Array.isArray(keys) || keys.length === 0) {
+        return;
+      }
+
+      const uniqueKeys = [...new Set(keys)];
+
+      uniqueKeys.forEach(validateStorageKey);
+
+      for (let i = 0; i < uniqueKeys.length; i += DELETE_CHUNK_SIZE) {
+        const chunk = uniqueKeys.slice(i, i + DELETE_CHUNK_SIZE);
+
+        const { error } = await supabase.storage.from(bucketName).remove(chunk);
+
+        if (error) {
+          logger.error(
+            `Failed to delete files from Supabase Storage (${bucketName}): ${error.message}`,
+          );
+
+          throw error;
+        }
+      }
+
+      logger.info(
+        `Files deleted from Supabase Storage (${bucketName}): ${uniqueKeys.length}`,
+      );
+    },
+  };
 };
+
+export const storageProvider = createStorageProvider(ATTACHMENTS_BUCKET, {
+  public: true,
+});
+export const avatarStorageProvider = createStorageProvider(AVATARS_BUCKET, {
+  public: true,
+  fileSizeLimit: 5 * 1024 * 1024,
+  allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+});
