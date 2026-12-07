@@ -20,7 +20,14 @@ export const SOCKET_EVENTS = {
   NOTIFICATION_DELETED: "notification:deleted",
   USER_PROFILE_UPDATED: "user:profile_updated",
   USER_PREFERENCES_UPDATED: "user:preferences_updated",
+  TASK_CREATED: "task:created",
   TASK_UPDATED: "task:updated",
+  TASK_DELETED: "task:deleted",
+  TASK_ASSIGNEE_ADDED: "task:assignee_added",
+  TASK_ASSIGNEE_REMOVED: "task:assignee_removed",
+  TASK_STATUS_CHANGED: "task:status_changed",
+  TASK_COMMENT_CREATED: "task:comment_created",
+  TASK_BOARD_UPDATED: "task:board_updated",
 };
 
 export const emitToWorkspace = (workspaceId, event, data) => {

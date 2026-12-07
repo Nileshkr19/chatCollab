@@ -61,6 +61,10 @@ export const PREFERENCE_KEY_BY_TYPE = {
     email: "emailTaskUpdated",
     push: null,
   },
+  [NOTIFICATION_TYPES.TASK_COMPLETED]: {
+    email: "emailTaskUpdated",
+    push: null,
+  },
   [NOTIFICATION_TYPES.MESSAGE_MENTIONED]: {
     email: "emailMessageMention",
     push: "pushMessageMention",

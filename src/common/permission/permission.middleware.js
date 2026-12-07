@@ -4,7 +4,10 @@ import ChatPermission from "./permission.models.js";
 import { getCache, setCache } from "@utils/cache.js";
 import { redisKeys } from "@utils/redisKey.js";
 import logger from "@utils/logger.js";
-import { CHANNEL_PERMISSION_GROUPS } from "./permission.constants.js";
+import {
+  CHANNEL_PERMISSION_GROUPS,
+  DEFAULT_CHANNEL_PERMISSIONS,
+} from "./permission.constants.js";
 
 // Permission cache TTL: 5 minutes
 const PERMISSION_CACHE_TTL = 5 * 60;
@@ -126,6 +129,14 @@ export const checkPermission = (permissionPath, options = {}) => {
 
       await setCache(cacheKey, permissions, PERMISSION_CACHE_TTL);
     }
+
+    permissions = {
+      ...permissions,
+      tasks: {
+        ...(DEFAULT_CHANNEL_PERMISSIONS[role]?.tasks || {}),
+        ...(permissions?.tasks || {}),
+      },
+    };
 
     const hasPermission = permissionPaths.some(
       (path) => getNestedPermission(permissions, path) === true,

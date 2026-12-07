@@ -64,6 +64,22 @@ const threadPermissionsSchema = new mongoose.Schema(
   permissionGroupOptions,
 );
 
+// Task permissions
+const taskPermissionsSchema = new mongoose.Schema(
+  {
+    create: { type: Boolean, default: false },
+    updateOwn: { type: Boolean, default: false },
+    updateAll: { type: Boolean, default: false },
+    deleteOwn: { type: Boolean, default: false },
+    deleteAll: { type: Boolean, default: false },
+    assign: { type: Boolean, default: false },
+    changeStatus: { type: Boolean, default: false },
+    comment: { type: Boolean, default: false },
+    deleteCommentAll: { type: Boolean, default: false },
+  },
+  permissionGroupOptions,
+);
+
 const chatPermissionSchema = new mongoose.Schema(
   {
     workspaceId: {
@@ -113,6 +129,10 @@ const chatPermissionSchema = new mongoose.Schema(
       threads: {
         type: threadPermissionsSchema,
         required: true,
+      },
+      tasks: {
+        type: taskPermissionsSchema,
+        default: () => ({}),
       },
     },
   },

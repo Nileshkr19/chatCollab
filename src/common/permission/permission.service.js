@@ -28,6 +28,25 @@ const validateRole = (role) => {
   }
 };
 
+// Backfill task permissions for legacy ChatPermission documents
+const normalizeRolePermissionDoc = (permissionDoc) => {
+  if (!permissionDoc) return permissionDoc;
+
+  const defaultTasks = DEFAULT_CHANNEL_PERMISSIONS[permissionDoc.role]?.tasks;
+  if (!defaultTasks) return permissionDoc;
+
+  return {
+    ...permissionDoc,
+    permissions: {
+      ...(permissionDoc.permissions || {}),
+      tasks: {
+        ...defaultTasks,
+        ...(permissionDoc.permissions?.tasks || {}),
+      },
+    },
+  };
+};
+
 // ==========================================
 // VALIDATE DEFAULT PERMISSIONS
 // ==========================================
@@ -201,7 +220,7 @@ export const getPermissionService = async (workspaceId, role) => {
       return null;
     }
 
-    return permission;
+    return normalizeRolePermissionDoc(permission);
   } catch (error) {
     if (error.status || error.statusCode) {
       throw error;
@@ -234,7 +253,7 @@ export const getAllPermissionsService = async (workspaceId) => {
       );
     }
 
-    return permissions;
+    return permissions.map(normalizeRolePermissionDoc);
   } catch (error) {
     if (error.status || error.statusCode) {
       throw error;

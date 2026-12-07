@@ -44,6 +44,10 @@ model User {
   notifications           Notification[]
   notificationPreferences NotificationPreference?
   uiPreferences           UserPreference?
+  createdTasks            Task[]                  @relation("TaskCreator")
+  taskAssignments         TaskAssignment[]
+  taskComments            TaskComment[]
+  taskActivities          TaskActivity[]          @relation("TaskActivityActor")
 }
 
 enum WorkspaceRole {
@@ -62,6 +66,7 @@ model Workspace {
   owner         User              @relation("OwnedWorkspaces", fields: [owner_id], references: [id])
   members       WorkspaceMember[]
   notifications Notification[]
+  tasks         Task[]
   created_at    DateTime          @default(now())
   updated_at    DateTime          @updatedAt
   deleted_at    DateTime?
@@ -162,4 +167,127 @@ model UserPreference {
   updatedAt            DateTime        @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum TaskActivityType {
+  TASK_CREATED
+  TASK_UPDATED
+  TASK_STATUS_CHANGED
+  TASK_PRIORITY_CHANGED
+  TASK_DEADLINE_CHANGED
+  TASK_BOARD_MOVED
+  TASK_DELETED
+  TASK_ASSIGNEE_ADDED
+  TASK_ASSIGNEE_REMOVED
+  SUBTASK_CREATED
+  SUBTASK_UPDATED
+  SUBTASK_COMPLETED
+  SUBTASK_REOPENED
+  SUBTASK_DELETED
+  COMMENT_CREATED
+  COMMENT_UPDATED
+  COMMENT_DELETED
+}
+
+model Task {
+  id            String       @id @default(uuid())
+  workspaceId   String
+  channelId     String
+  title         String
+  description   String?
+  status        TaskStatus   @default(TODO)
+  priority      TaskPriority @default(MEDIUM)
+  createdBy     String
+  deadline      DateTime?
+  boardPosition Int          @default(0)
+  completedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  deletedAt     DateTime?
+  deletedBy     String?
+
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator     User             @relation("TaskCreator", fields: [createdBy], references: [id])
+  assignments TaskAssignment[]
+  subtasks    Subtask[]
+  comments    TaskComment[]
+  activities  TaskActivity[]
+
+  @@index([workspaceId, channelId, deletedAt, status, boardPosition])
+  @@index([workspaceId, channelId, deletedAt, createdAt(sort: Desc)])
+  @@index([workspaceId, channelId, deletedAt, priority])
+  @@index([workspaceId, channelId, deletedAt, createdBy])
+  @@index([workspaceId, channelId, deletedAt, deadline])
+}
+
+model TaskAssignment {
+  id         String   @id @default(uuid())
+  taskId     String
+  userId     String
+  assignedBy String
+  assignedAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@index([userId])
+}
+
+model Subtask {
+  id          String    @id @default(uuid())
+  taskId      String
+  title       String
+  description String?
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+}
+
+model TaskComment {
+  id        String    @id @default(uuid())
+  taskId    String
+  userId    String
+  content   String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([taskId, deletedAt, createdAt(sort: Desc)])
+}
+
+model TaskActivity {
+  id        String           @id @default(uuid())
+  taskId    String
+  actorId   String?
+  type      TaskActivityType
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User? @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt(sort: Desc)])
 }
