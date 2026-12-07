@@ -1,610 +1,560 @@
-# Tasks Feature
+# Tasks
 
-> Task management, assignments, Kanban board, deadlines, and progress tracking.
+Channel-scoped task management for ChatCollab. Tasks connect team
+conversations to the work that needs to be completed.
 
 ## Overview
 
-The Tasks feature provides:
+ChatCollab uses workspaces to organize teams and channels to organize
+their conversations. The Tasks feature adds lightweight work tracking to
+those channels.
 
-- **Task CRUD** - Create, read, update, delete tasks
-- **Assignments** - Assign tasks to team members
-- **Kanban Board** - Visual status tracking (TODO, IN_PROGRESS, DONE)
-- **Deadlines** - Set due dates with reminders
-- **Subtasks** - Break tasks into smaller work items
-- **Priorities** - Low, Medium, High, Critical
-- **Labels & Filters** - Organize and search tasks
-- **Comments & Activity** - Discussion on tasks
+A team can discuss work in a channel and create tasks for the pieces of
+work that need owners, priorities, deadlines, and progress updates. A
+channel may use tasks heavily, occasionally, or not at all.
+General-purpose channels such as announcements or social channels do not
+need tasks.
 
-## Quick Start
+Tasks are associated with a **GROUP channel** and its workspace.
+Direct-message channels are not supported.
 
-```typescript
-// Create Task
-POST /api/tasks
-{
-  title: "Design homepage",
-  description: "Create mockups and design system",
-  workspaceId: "ws_123",
-  assignees: ["user_1", "user_2"],
-  priority: "HIGH",
-  deadline: "2026-04-15",
-  status: "TODO"
-}
+## Goals
 
-// Get Tasks (with filters)
-GET /api/tasks?workspaceId=ws_123&status=IN_PROGRESS&assigned_to=user_1
+The first release should let channel members:
 
-// Update Task
-PATCH /api/tasks/{taskId}
-{
-  status: "IN_PROGRESS",
-  priority: "CRITICAL"
-}
+-   Create, view, update, and delete tasks.
+-   Assign a task to one or more active channel members.
+-   Track status and priority.
+-   Set an optional deadline.
+-   Organize work on a Kanban board.
+-   Break work into subtasks.
+-   Discuss a task through comments.
+-   Review a basic activity history.
+-   Filter and paginate channel tasks.
+-   Receive relevant in-app notifications and real-time updates.
 
-// Add Subtask
-POST /api/tasks/{taskId}/subtasks
-{ title: "Create wireframes" }
+The initial release focuses on completing these core workflows reliably.
+Advanced project-management features are intentionally deferred.
 
-// Comment on Task
-POST /api/tasks/{taskId}/comments
-{ content: "Added design feedback" }
-```
+## Core concepts
 
-## Architecture
+### Workspace
 
-### File Structure
+A workspace represents a company, team, or organization. It owns the
+membership and role context for its channels.
 
-```
-features/tasks/
-├── task.controller.js        # Request handlers
-├── task.service.js           # Business logic
-├── task.routes.js            # API endpoints
-├── task.middleware.js        # Permission checks
-├── task.validation.js        # Input validation
-└── README.md
-```
+### Channel
 
-### Data Models
+A channel is the context in which a team communicates and tracks related
+work.
 
-#### Task (PostgreSQL via Prisma)
+-   Tasks belong to `GROUP` channels.
+-   A channel can contain both messages and tasks.
+-   A channel does not need to contain tasks.
+-   Tasks are not available in `DM` channels.
+-   A task is scoped to the channel and its workspace.
 
-```prisma
-model Task {
-  id            String    @id @default(cuid())
-  workspaceId   String
-  title         String
-  description   String?
-  status        String    // "TODO" | "IN_PROGRESS" | "REVIEW" | "DONE"
-  priority      String    // "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"
+### Task
 
-  assignees     TaskAssignment[]  // Link to users
-  subtasks      Subtask[]         // Child tasks
-  comments      TaskComment[]
+A task is a unit of work with a title, optional description, status,
+priority, optional deadline, creator, and zero or more assignees.
 
-  createdBy     String    // User who created task
-  createdAt     DateTime  @default(now())
+### Assignee
 
-  deadline      DateTime?
-  startDate     DateTime?
+A task can have multiple assignees. Only users who are active members of
+the task's channel are eligible for assignment.
 
-  // Kanban board position
-  boardPosition Int       @default(0)
+### Subtask
 
-  // Metadata
-  labels        String[]  // ["bug", "feature", "urgent"]
-  storyPoints   Int?      // For agile tracking
+A subtask is a smaller checklist item belonging to a task. Subtasks have
+their own completion state.
 
-  updatedAt     DateTime  @updatedAt
-  deletedAt     DateTime? // Soft delete
-}
-```
+### Comment
 
-#### TaskAssignment (PostgreSQL via Prisma)
+A comment is a discussion entry attached to a task. Comments have an
+author and timestamps.
 
-```prisma
-model TaskAssignment {
-  id            String    @id @default(cuid())
-  taskId        String
-  userId        String
-  assignedAt    DateTime  @default(now())
+### Activity
 
-  task          Task      @relation(fields: [taskId], references: [id])
-  user          User      @relation(fields: [userId], references: [id])
+Activity records important changes to a task, such as creation, updates,
+status changes, assignment changes, subtask changes, and comments. It
+provides a basic history of how the task has progressed.
 
-  @@unique([taskId, userId])  // One assignment per user
-}
-```
+## Task lifecycle
 
-#### Subtask (PostgreSQL via Prisma)
+### Statuses
 
-```prisma
-model Subtask {
-  id            String    @id @default(cuid())
-  taskId        String    // Parent task
-  title         String
-  description   String?
-  completed     Boolean   @default(false)
-  completedAt   DateTime?
+  Status          Meaning
+  --------------- ---------------------------------------
+  `TODO`          Work has not started.
+  `IN_PROGRESS`   Someone is actively working on it.
+  `REVIEW`        Work is ready for review or feedback.
+  `DONE`          Work is complete.
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+Tasks may move forward or backward between supported statuses. The
+feature does not enforce a rigid one-way workflow.
 
-  task          Task      @relation(fields: [taskId], references: [id])
-}
-```
+### Priorities
 
-#### TaskComment (PostgreSQL via Prisma)
+  Priority     Meaning
+  ------------ --------------------------------------
+  `LOW`        Can be handled when capacity allows.
+  `MEDIUM`     Normal priority.
+  `HIGH`       Needs timely attention.
+  `CRITICAL`   Requires urgent attention.
 
-```prisma
-model TaskComment {
-  id            String    @id @default(cuid())
-  taskId        String
-  userId        String
-  content       String
+### Deadlines
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  deletedAt     DateTime? // Soft delete
+A task may have an optional deadline. Tasks can be filtered by deadline
+range, and overdue tasks can be identified from their deadline and
+status.
 
-  task          Task      @relation(fields: [taskId], references: [id])
-  user          User      @relation(fields: [userId], references: [id])
-}
-```
+Automatic deadline reminder scheduling is not part of the first release.
 
-### Status Workflow
+### Board ordering
 
-```
-        ┌─────────────┐
-        │    TODO     │
-        └──────┬──────┘
-               │
-         User picks task
-               │
-               ▼
-        ┌──────────────────┐
-        │   IN_PROGRESS    │
-        └──────┬───────────┘
-               │
-         Feedback? ───→ REVIEW ──→ Changes
-               │          ▲         │
-               │          └─────────┘
-               │
-         All done?
-               │
-               ▼
-        ┌──────────────┐
-        │     DONE     │
-        └──────────────┘
-```
+The Kanban board groups tasks by status. Tasks have an ordering position
+within a status column. Moving a task can change its status, its
+position, or both.
 
-## Core Services
+## MVP functionality
 
-### `task.service.js` - Task Operations
+### 1. Task management
 
-#### Task Methods
+Users with the required channel permission can:
 
-```javascript
-// Create task
-createTaskService(workspaceId, createdBy, taskData);
-// Steps:
-// 1. Validate title, priority, status
-// 2. Save to PostgreSQL
-// 3. Create TaskAssignment for each assignee
-// 4. Notify assigned users
-// 5. Queue deadline reminder job
-// Returns: task with assignees populated
+-   Create a task with a title and optional description.
+-   Set its initial status and priority.
+-   Set an optional deadline.
+-   Update task details.
+-   View task details, including assignees, subtasks, comments, and
+    activity.
+-   Soft-delete a task.
 
-// List tasks with filters
-listTasksService(workspaceId, (filters = {}));
-// Filters:
-//   - status: ["TODO", "IN_PROGRESS", "DONE"]
-//   - priority: ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-//   - assigned_to: userId
-//   - created_by: userId
-//   - search: "text search in title/description"
-//   - deadline: { from, to }
-//   - labels: ["bug", "feature"]
-// Returns: paginated array of tasks
+Deleted tasks are excluded from normal task lists, task details, and
+board results.
 
-// Get single task
-getTaskService(taskId);
-// Includes: assignees, subtasks, comments, activity log
+### 2. Assignments
 
-// Update task
-updateTaskService(taskId, userId, updates);
-// Allowed fields: title, description, status, priority, deadline
-// Broadcast changes via Socket.IO
-// Only creator or MANAGER can update
+-   A task can have multiple assignees.
+-   A task can be unassigned.
+-   The same user cannot be assigned to the same task more than once.
+-   Only active members of the channel can be assigned.
+-   Users can be added to or removed from a task according to the
+    configured task permissions.
 
-// Change task status
-updateTaskStatusService(taskId, userId, newStatus);
-// Validates status transition
-// Updates updatedAt & possibly completedAt
-// Notifies assignees of status change
+### 3. Kanban board
 
-// Delete task (soft delete)
-deleteTaskService(taskId, userId);
-// Sets deletedAt timestamp
-// Preserves for audit trail
+The channel task board contains four columns:
 
-// Assign task to user
-assignTaskService(taskId, userId, assignedBy);
-// Creates TaskAssignment
-// Notifies user
-// Can assign same task to multiple users
+-   TODO
+-   IN_PROGRESS
+-   REVIEW
+-   DONE
 
-// Remove assignee
-removeAssigneeService(taskId, userId);
-```
+The board supports task ordering within a column and moving tasks
+between columns. Board results must respect the same channel access and
+task visibility rules as ordinary task queries.
 
-#### Subtask Methods
+### 4. Subtasks
 
-```javascript
-// Add subtask
-createSubtaskService(taskId, title, description);
-// Returns: subtask with completion status
+Users with the required task permission can:
 
-// Complete subtask
-completeSubtaskService(subtaskId);
-// Sets completedAt timestamp
-// Updates parent task completion percentage
-// Broadcast update to workspace
+-   Add a subtask.
+-   Update a subtask.
+-   Mark a subtask complete.
+-   Reopen a completed subtask.
+-   Delete a subtask.
 
-// Uncomplete subtask
-uncompleteSubtaskService(subtaskId);
+The task detail response may include a completion percentage derived
+from the number of completed subtasks. The percentage is zero when a
+task has no subtasks.
 
-// Get subtasks with completion %
-getSubtasksService(taskId);
-// Returns: { subtasks, completionPercentage: 67 }
+### 5. Comments
 
-// Delete subtask
-deleteSubtaskService(subtaskId);
-```
+Users with the required task permission can:
 
-#### Comment Methods
+-   List task comments with pagination.
+-   Add a comment.
+-   Edit their own comment, subject to the configured permissions.
+-   Delete their own comment, subject to the configured permissions.
 
-```javascript
-// Add comment
-createCommentService(taskId, userId, content);
-// Updates task.updatedAt
-// Mentions are parsed (@user_name)
-// Notifies mentioned users
+Comments must always be scoped to their parent task.
 
-// Edit comment
-editCommentService(commentId, userId, newContent);
-// Only author can edit
+### 6. Activity history
 
-// Delete comment
-deleteCommentService(commentId, userId);
-// Soft delete
+The system records meaningful task changes, including:
 
-// Get comments (paginated)
-getCommentsService(taskId, (limit = 20), (skip = 0));
-```
+-   Task creation and deletion.
+-   Task detail changes.
+-   Status and priority changes.
+-   Assignee additions and removals.
+-   Deadline changes.
+-   Subtask changes.
+-   Comment creation, edits, and deletion where appropriate.
 
-#### Advanced Queries
+Activity is an audit/history view, not a separate chat thread.
 
-```javascript
-// Get user's assigned tasks
-getUserTasksService(userId, workspaceId);
-// Status: (TODO + IN_PROGRESS)
-// Ordered by: deadline, then priority
+### 7. Filtering and pagination
 
-// Get overdue tasks
-getOverdueTasksService(workspaceId);
-// Returns: tasks where deadline < now AND status !== DONE
+The channel task list supports:
 
-// Get tasks due soon (7 days)
-getUpcomingTasksService(workspaceId);
-// Returns: tasks with deadline in next 7 days
+-   Status.
+-   Priority.
+-   Assignee.
+-   Creator.
+-   Text search across task title and description.
+-   Deadline range.
+-   Pagination with a bounded page size.
 
-// Get completed tasks per user (for metrics)
-getCompletedTasksService(workspaceId, userId, (period = "1 month"));
-// Used for dashboard analytics
-```
+The board and list endpoints must apply the same authorization and
+soft-delete rules.
 
-## API Endpoints
+## Data model
+
+Task-domain data is stored in **PostgreSQL through Prisma**. Existing
+channels and channel memberships are stored in **MongoDB through
+Mongoose**.
+
+The following describes the conceptual model. Field naming, ID defaults,
+relation naming, and indexes must follow the existing Prisma schema
+conventions.
+
+### Task
+
+A task contains:
+
+  Field             Purpose
+  ----------------- -------------------------------------------------
+  `id`              Task identifier.
+  `workspaceId`     PostgreSQL workspace relation and tenant scope.
+  `channelId`       MongoDB channel ObjectId stored as a string.
+  `title`           Required task title.
+  `description`     Optional task description.
+  `status`          `TODO`, `IN_PROGRESS`, `REVIEW`, or `DONE`.
+  `priority`        `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`.
+  `createdBy`       User who created the task.
+  `createdAt`       Creation timestamp.
+  `updatedAt`       Last update timestamp.
+  `deadline`        Optional deadline.
+  `boardPosition`   Position within the status column.
+  `deletedAt`       Nullable soft-delete timestamp.
+
+A task has relations to assignments, subtasks, comments, and activity
+entries.
+
+### TaskAssignment
+
+Stores the many-to-many relationship between tasks and users.
+
+-   `taskId`
+-   `userId`
+-   `assignedAt`
+
+A unique constraint on `(taskId, userId)` prevents duplicate
+assignments.
+
+### Subtask
+
+Stores checklist items belonging to a task.
+
+-   `id`
+-   `taskId`
+-   `title`
+-   Optional `description`
+-   `completed`
+-   Optional `completedAt`
+-   `createdAt`
+-   `updatedAt`
+
+### TaskComment
+
+Stores comments belonging to a task.
+
+-   `id`
+-   `taskId`
+-   `userId`
+-   `content`
+-   `createdAt`
+-   `updatedAt`
+-   Optional `deletedAt`
+
+### TaskActivity
+
+Stores meaningful task history.
+
+The record should identify the task, actor, activity type, timestamp,
+and the relevant change details using a structured representation
+consistent with project conventions.
+
+## Data ownership and cross-database boundary
+
+-   `workspaceId` is a normal Prisma relation to the existing PostgreSQL
+    `Workspace` model.
+-   `createdBy`, assignee user IDs, and comment authors reference
+    existing PostgreSQL users.
+-   `channelId` is a string containing the MongoDB channel ObjectId. It
+    is not a Prisma relation.
+-   The service layer validates that the channel exists in MongoDB,
+    belongs to the supplied workspace, is a `GROUP` channel, and is not
+    removed.
+-   A PostgreSQL transaction cannot atomically include MongoDB
+    operations. Channel and membership checks must be performed with
+    this boundary in mind.
+
+## API
+
+Task endpoints are nested under the existing channel API:
+
+`/api/workspaces/:workspaceId/chat/channels/:channelId`
 
 ### Tasks
 
-```
-GET    /api/tasks                           # List with filters
-POST   /api/tasks                           # Create task
-GET    /api/tasks/:id                       # Get task details
-PATCH  /api/tasks/:id                       # Update task
-DELETE /api/tasks/:id                       # Delete task
-PATCH  /api/tasks/:id/status                # Change status only
-```
+  -----------------------------------------------------------------------
+  Method                  Endpoint                Purpose
+  ----------------------- ----------------------- -----------------------
+  `POST`                  `/tasks`                Create a task.
+
+  `GET`                   `/tasks`                List channel tasks with
+                                                  filters and pagination.
+
+  `GET`                   `/tasks/:taskId`        Get task details.
+
+  `PATCH`                 `/tasks/:taskId`        Update task details,
+                                                  status, priority,
+                                                  deadline, or board
+                                                  position.
+
+  `DELETE`                `/tasks/:taskId`        Soft-delete a task.
+  -----------------------------------------------------------------------
 
 ### Assignments
 
-```
-POST   /api/tasks/:id/assign                # Assign to user
-DELETE /api/tasks/:id/assign/:userId        # Remove assignee
-GET    /api/users/:userId/tasks             # Get user's tasks
-```
+  Method     Endpoint                             Purpose
+  ---------- ------------------------------------ ---------------------
+  `POST`     `/tasks/:taskId/assignees`           Add an assignee.
+  `DELETE`   `/tasks/:taskId/assignees/:userId`   Remove an assignee.
 
 ### Subtasks
 
-```
-POST   /api/tasks/:id/subtasks              # Create subtask
-PATCH  /api/tasks/:id/subtasks/:subId       # Update subtask
-DELETE /api/tasks/:id/subtasks/:subId       # Delete subtask
-POST   /api/tasks/:id/subtasks/:subId/complete  # Mark complete
-```
+  --------------------------------------------------------------------------------------
+  Method                  Endpoint                               Purpose
+  ----------------------- -------------------------------------- -----------------------
+  `POST`                  `/tasks/:taskId/subtasks`              Create a subtask.
+
+  `PATCH`                 `/tasks/:taskId/subtasks/:subtaskId`   Update or
+                                                                 complete/reopen a
+                                                                 subtask.
+
+  `DELETE`                `/tasks/:taskId/subtasks/:subtaskId`   Delete a subtask.
+  --------------------------------------------------------------------------------------
 
 ### Comments
 
-```
-GET    /api/tasks/:id/comments              # List comments
-POST   /api/tasks/:id/comments              # Add comment
-PATCH  /api/tasks/:id/comments/:commentId   # Edit comment
-DELETE /api/tasks/:id/comments/:commentId   # Delete comment
-```
+  Method     Endpoint                               Purpose
+  ---------- -------------------------------------- --------------------------------
+  `GET`      `/tasks/:taskId/comments`              List comments with pagination.
+  `POST`     `/tasks/:taskId/comments`              Add a comment.
+  `PATCH`    `/tasks/:taskId/comments/:commentId`   Edit a comment.
+  `DELETE`   `/tasks/:taskId/comments/:commentId`   Delete a comment.
 
-### Board Operations
+### Activity and board
 
-```
-GET    /api/workspaces/:wsId/board          # Get Kanban board
-PATCH  /api/tasks/:id/position              # Drag-drop reorder
-GET    /api/workspaces/:wsId/stats          # Task statistics
-```
+  Method   Endpoint                    Purpose
+  -------- --------------------------- -------------------------------
+  `GET`    `/tasks/:taskId/activity`   Get task activity history.
+  `GET`    `/tasks/board`              Get the channel Kanban board.
 
-## Real-Time Events
+All nested resources must be verified against the task, channel, and
+workspace in the request path. Exact request/response envelopes and
+validation rules follow existing ChatCollab API conventions.
 
-### Socket.IO Integration
+## Authorization and channel state
 
-```javascript
-// Task created
-taskCreated: {
-  (taskId, title, createdBy, workspaceId);
-}
+Tasks reuse ChatCollab's existing authentication, workspace membership,
+channel access, and configurable permission infrastructure.
 
-// Task status changed
-taskStatusChanged: {
-  (taskId, oldStatus, newStatus, changedBy);
-}
+The implementation must not create a separate hard-coded role matrix.
 
-// Task assigned
-taskAssigned: {
-  (taskId,
-    userId, // newly assigned user
-    title,
-    assignedBy);
-}
+Task actions are controlled by configured capabilities for:
 
-// Comment added
-commentAdded: {
-  (taskId, userId, content, createdAt);
-}
+-   Creating tasks.
+-   Updating own tasks or all tasks.
+-   Deleting own tasks or all tasks.
+-   Assigning users.
+-   Changing status.
+-   Commenting.
 
-// Subtask completed
-subtaskCompleted: {
-  (taskId, subtaskId, completionPercentage);
-}
-```
+The exact permission keys and defaults must be integrated into the
+existing permission definitions and checking mechanism.
 
-## Usage Examples
+Important rules:
 
-### Create Task
+-   Every operation requires authentication and valid workspace/channel
+    access.
+-   Private-channel access remains restricted by existing channel rules.
+-   Tasks are available only in `GROUP` channels.
+-   Removed channels are not accessible through normal task APIs.
+-   Archived channels are read-only: users may view tasks, but may not
+    mutate tasks or nested resources.
+-   Assignment eligibility requires active channel membership, not
+    merely privileged access to a public channel.
+-   Task, subtask, comment, and activity IDs must always be scoped to
+    their parent resources.
+-   `GUEST` behavior follows the existing configured permissions; it
+    must not be guessed or bypassed.
 
-```bash
-curl -X POST http://localhost:3003/api/tasks \
-  -H "Authorization: Bearer {token}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Implement login",
-    "description": "Add JWT authentication",
-    "workspaceId": "ws_123",
-    "priority": "HIGH",
-    "deadline": "2026-04-15",
-    "assignees": ["user_1", "user_2"]
-  }'
-```
+## Notifications
 
-### Filter Tasks by Status
+Use the existing ChatCollab notification system for relevant task
+events.
 
-```bash
-curl "http://localhost:3003/api/tasks?workspaceId=ws_123&status=IN_PROGRESS,REVIEW&priority=HIGH,CRITICAL" \
-  -H "Authorization: Bearer {token}"
+The implementation should reuse:
 
-# Returns tasks that are IN_PROGRESS or REVIEW AND HIGH or CRITICAL priority
-```
+-   The existing notification model.
+-   `notifyUser()` and `notifyUsers()`.
+-   Existing notification preference handling.
+-   Existing Redis/BullMQ notification dispatch and email processing.
 
-### Update Task via Kanban Drag-Drop
+Task notifications should identify the task through the existing entity
+reference fields and include the workspace context. Respect in-app/email
+preferences and quiet-hours behavior. Avoid notifying a user about their
+own action when that matches the existing notification convention.
 
-```javascript
-// Frontend (React)
-const handleDragEnd = async (draggedTask, newStatus) => {
-  await updateTask(draggedTask.id, {
-    status: newStatus,
-    boardPosition: calculateNewPosition(newStatus),
-  });
+MVP notification cases include task assignment and meaningful task
+updates. Automatic deadline reminders are deferred.
 
-  // Socket event triggers real-time update
-  socket.emit("task_updated", { taskId, status: newStatus });
-};
-```
+## Real-time updates
 
-### Get User Dashboard
+Use the existing Socket.IO server, authenticated user/channel/workspace
+rooms, and emit helpers.
 
-```bash
-curl "http://localhost:3003/api/users/user_1/tasks?workspaceId=ws_123" \
-  -H "Authorization: Bearer {token}"
+Task events are server broadcasts emitted after the corresponding
+database mutation succeeds. The event set should cover the implemented
+task lifecycle, such as:
 
-# Returns:
-# {
-#   "assigned": [
-#     { id, title, status, deadline, priority, ... },
-#     ...
-#   ],
-#   "created": [
-#     ...
-#   ],
-#   "stats": {
-#     "total": 15,
-#     "todo": 8,
-#     "in_progress": 5,
-#     "done": 2,
-#     "overdue": 1
-#   }
-# }
-```
+-   `task:created`
+-   `task:updated`
+-   `task:deleted`
+-   `task:assignee_added`
+-   `task:assignee_removed`
+-   `task:status_changed`
+-   `task:comment_created`
+-   `task:board_updated`
 
-## Permission Rules
+The existing event constants already include `task:updated`;
+implementation must reuse or extend that definition rather than creating
+a duplicate.
 
-| Action        | Owner | Manager | Member | Guest |
-| ------------- | ----- | ------- | ------ | ----- |
-| Create task   | ✅    | ✅      | ✅     | ❌    |
-| View task     | ✅    | ✅      | ✅     | ❌    |
-| Edit task     | ✅    | ✅\*    | ✅\*   | ❌    |
-| Delete task   | ✅    | ✅\*    | ❌     | ❌    |
-| Assign task   | ✅    | ✅      | ❌     | ❌    |
-| Change status | ✅    | ✅      | ✅\*\* | ❌    |
-| Comment       | ✅    | ✅      | ✅     | ❌    |
+Clients use the authenticated HTTP API for task mutations. Socket.IO
+broadcasts notify connected clients about successful changes; room
+membership is not a substitute for API authorization.
 
-\*Creator or assigned users can edit, anyone can mark as done
-\*\*Only for self-assigned tasks
+## Validation and error behavior
 
-## Deadline Reminders (Bull Jobs)
+Validate:
 
-```javascript
-const taskReminderQueue = new Queue('task-reminders', redisUrl);
+-   Required task title and supported status/priority values.
+-   Deadline format and valid date handling.
+-   Assignee IDs and active channel membership.
+-   Subtask and comment payloads.
+-   Pagination bounds and filter values.
+-   Task/channel/workspace ownership for every nested resource.
+-   Board positions and status changes.
 
-// When task created with deadline
-taskReminderQueue.add(
-  'reminder-24h',
-  { taskId, assignees },
-  {
-    delay: calculateDelay(deadline - 24hours),
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 2000 }
-  }
-);
+Use the existing API error and response conventions.
 
-// Job handler sends:
-// 1. In-app notification
-// 2. Email to assignees
-// 3. Slack message (if integrated)
-```
+Expected behavior includes:
 
-## Dashboard Analytics
+-   `400` for invalid input or unsupported channel type.
+-   `401` for unauthenticated requests.
+-   `403` for denied workspace/channel/permission access.
+-   `404` for missing or out-of-scope resources.
+-   `410` for mutation attempts against archived channels, following
+    existing channel behavior.
+-   `409` where a uniqueness or conflicting operation is appropriately
+    represented.
 
-### Metrics Calculated
+Exact error messages and response envelopes should match existing
+ChatCollab conventions.
 
-```javascript
-// Task metrics
-{
-  total_tasks: 50,
-  completed: 32,
-  in_progress: 12,
-  todo: 6,
-  completion_rate: 64,           // %
+## Performance and reliability
 
-  // Performance
-  avg_completion_time: 3.2,      // days
-  on_time_rate: 87,              // %
-  overdue_tasks: 2,
-
-  // Per user
-  users: [
-    {
-      userId,
-      assigned: 10,
-      completed: 8,
-      in_progress: 2,
-      on_time_rate: 90
-    }
-  ],
-
-  // Priority breakdown
-  by_priority: {
-    CRITICAL: 3,
-    HIGH: 8,
-    MEDIUM: 25,
-    LOW: 14
-  }
-}
-```
-
-## Error Handling
-
-| Status | Error                     | Cause                 |
-| ------ | ------------------------- | --------------------- |
-| 400    | Task title required       | Missing title         |
-| 400    | Invalid status transition | Cannot move DONE→TODO |
-| 401    | Unauthorized              | Token invalid         |
-| 403    | Cannot edit               | Not creator/manager   |
-| 403    | Cannot delete             | Workspace member only |
-| 404    | Task not found            | Invalid taskId        |
-| 409    | Already assigned          | User already assigned |
-
-## Performance Optimization
-
-### Database Indexes
-
-```sql
--- Task lookups
-CREATE INDEX idx_tasks_workspace_status
-ON tasks(workspace_id, status) WHERE deleted_at IS NULL;
-
-CREATE INDEX idx_tasks_deadline
-ON tasks(deadline) WHERE deadline IS NOT NULL;
-
--- Assignment lookups
-CREATE INDEX idx_assignments_user
-ON task_assignments(user_id);
-
--- Comment lookups
-CREATE INDEX idx_comments_task
-ON task_comments(task_id);
-```
-
-### Query Optimization
-
-```javascript
-// Bad: N+1 queries
-const tasks = await Task.find({ workspaceId });
-tasks.forEach((t) => console.log(t.createdBy.name)); // N queries
-
-// Good: JOIN with user data
-const tasks = await Task.find({ workspaceId })
-  .populate("createdBy", "name email")
-  .populate("assignees");
-```
-
-### Caching
-
-- **User's tasks** - Cache 5 minutes
-- **Board view** - Cache 2 minutes (invalidate on change)
-- **Task stats** - Cache 1 hour
+-   Paginate task lists, comments, and activity.
+-   Add indexes based on actual query patterns, especially
+    channel/workspace/status, deadline, assignee, and task-child
+    lookups.
+-   Avoid N+1 queries when returning task details or board data.
+-   Bound page sizes and validate filters.
+-   Use PostgreSQL transactions for related task-domain writes.
+-   Handle board reordering and duplicate assignment attempts safely.
+-   Do not assume cross-database transactions between PostgreSQL and
+    MongoDB.
+-   Do not add caching until there is a measured need or a matching
+    established pattern.
 
 ## Testing
 
-```javascript
-describe("Task Service", () => {
-  it("should create task with assignees", async () => {
-    const task = await createTaskService("ws_123", "user_1", {
-      title: "Test",
-      assignees: ["user_2", "user_3"],
-    });
+The feature should include unit and integration coverage for:
 
-    expect(task.assignees).toHaveLength(2);
-  });
+-   Task CRUD and soft deletion.
+-   Listing, filters, pagination, and board grouping.
+-   GROUP-channel-only behavior.
+-   Workspace/channel ownership checks.
+-   Archived and removed channel behavior.
+-   Private-channel access and configured permissions.
+-   Multiple assignments, duplicate prevention, and active-member
+    eligibility.
+-   Subtask completion and reopening.
+-   Comment ownership and nested-resource scoping.
+-   Activity history.
+-   Notification preference integration.
+-   Socket.IO event emission after successful mutations.
+-   Failure paths and multi-record consistency.
 
-  it("should calculate subtask completion %", async () => {
-    const task = await getTaskService(taskId);
-    expect(task.completionPercentage).toBe(50); // 1 of 2 done
-  });
-});
-```
+Authorization tests must cover attempts to access another workspace's or
+channel's tasks, including nested resources.
 
-## Related Features
+## MVP boundaries
 
-- 👥 **Workspace**: Tasks belong to workspaces
-- 💬 **Chat**: Comment/discuss tasks in messages
-- 🔔 **Notifications**: Task reminders & updates
-- 📊 **Dashboard**: Task analytics & metrics
+### Included
 
----
+-   Channel-scoped task CRUD.
+-   Multiple assignees.
+-   Four statuses and four priorities.
+-   Optional deadlines.
+-   Kanban board and ordering.
+-   Subtasks.
+-   Comments.
+-   Basic activity history.
+-   Filters and pagination.
+-   Existing notification integration.
+-   Existing Socket.IO integration.
 
-For more details, see [Architecture Guide](../../ARCHITECTURE.md) or [Main README](../../README.md).
+### Deferred
+
+-   Workspace-wide task aggregation/dashboard.
+-   Automatic deadline reminders and recurring reminders.
+-   Task dependencies.
+-   Gantt charts and sprint management.
+-   Story points and time tracking.
+-   Advanced analytics and workload scoring.
+-   Message-to-task conversion.
+-   External Slack integration.
+-   Separate Projects module.
+
+## Definition of Done
+
+The MVP is complete when:
+
+1.  All included functionality is implemented using the existing
+    ChatCollab architecture.
+2.  Task access is correctly scoped to workspace and GROUP channel.
+3.  Authorization, active membership, archived/removed channel behavior,
+    and nested-resource ownership are enforced.
+4.  PostgreSQL schema and migrations are valid.
+5.  Notifications and Socket.IO reuse the existing infrastructure.
+6.  Relevant unit and integration tests pass.
+7.  No known critical security, data-integrity, or cross-workspace
+    data-leak issue remains.
+8.  The implementation and test status are accurately documented.
