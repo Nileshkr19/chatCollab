@@ -1,6 +1,6 @@
-# Collabify - Architecture Documentation
+# chatCollab — Architecture Documentation
 
-> Complete system design, data flow, and technical architecture of the Collabify platform.
+> System design, data flows, database responsibilities, real-time events, and background workers verified against `server/src/` and `client/src/`.
 
 ## Table of Contents
 
@@ -10,540 +10,291 @@
 - [Database Design](#database-design)
 - [Real-Time Communication](#real-time-communication)
 - [Authentication & Security](#authentication--security)
-- [Scalability & Performance](#scalability--performance)
+- [Background Jobs & Cleanup Workers](#background-jobs--cleanup-workers)
+- [Implemented vs. Planned](#implemented-vs-planned)
 
 ---
 
 ## System Overview
 
-Collabify is a **multi-tenant, real-time collaboration platform** built with a **layered microservice-inspired architecture**. It separates concerns into distinct layers for maintainability, testability, and scalability.
+chatCollab is a **multi-tenant, real-time team collaboration platform** with a React + TypeScript frontend (`client/`) and a Node.js + Express 5 + Socket.IO backend (`server/`). Persistent relational entities live in PostgreSQL (Prisma), high-volume chat/messaging and permission documents live in MongoDB (Mongoose), and auth tokens, caching, rate limits, presence, and BullMQ queues live in Redis.
 
 ### High-Level Architecture Diagram
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
-│                      CLIENT (React + Vite)                   │
-│         Zustand Store | TanStack Query | Socket.IO Client    │
+│                CLIENT (React 19 + TypeScript + Vite 8)      │
+│      Zustand Stores | TanStack Query | Socket.IO Client     │
 └──────────────────────────────┬──────────────────────────────┘
                                │
                     ┌──────────┴──────────┐
                     │                     │
-                REST API              WebSocket
-              HTTP/HTTPS              Socket.IO
+              REST / Multipart         WebSocket
+               HTTP/HTTPS              Socket.IO
                     │                     │
-┌──────────────────┴─────────────────────┴──────────────────────┐
-│                    NODE.JS/EXPRESS SERVER                       │
-│  ┌────────────────────────────────────────────────────────┐   │
-│  │                 MIDDLEWARE LAYER                        │   │
-│  │  (Auth | Rate Limiting | Error Handling | Logging)     │   │
-│  └────────────────────────────────────────────────────────┘   │
-│                                                                 │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │           FEATURES (Controllers & Routes)               │   │
-│  │  ┌─────────┬────────┬──────────┬──────────┬────────┐   │   │
-│  │  │  Auth   │ Chat   │ Workspace│ Tasks    │ Notif. │   │   │
-│  │  └─────────┴────────┴──────────┴──────────┴────────┘   │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│                                                                 │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │           SERVICE LAYER (Business Logic)                │   │
-│  │  (Validation | Processing | Cross-cutting Concerns)     │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│                                                                 │
-│  ┌──────────────┬──────────────┬──────────────────────────┐   │
-│  │ Socket.IO    │   Bull Jobs  │  Logging & Utils         │   │
-│  │ Handlers     │  (Queue)     │  (JWT | Password | Email)│   │
-│  └──────────────┴──────────────┴──────────────────────────┘   │
-└──────────────┬───────────────────┬──────────────┬───────────────┘
-               │                   │              │
-        ┌──────▼──────┐   ┌────────▼──────┐  ┌───▼──────┐
-        │  MONGODB    │   │  POSTGRESQL   │  │  REDIS   │
-        │  (Messages) │   │  (Users/Tasks)│  │(Sessions)│
-        └─────────────┘   │  (Prisma ORM) │  └──────────┘
-                          │               │
-                          │ Neon.tech     │
-                          └───────────────┘
+┌───────────────────▼─────────────────────▼───────────────────┐
+│                  NODE.JS / EXPRESS 5 SERVER                 │
+│  ┌────────────────────────────────────────────────────────┐ │
+│  │ Middleware: Helmet | CORS | Morgan | Cookie Parser     │ │
+│  │ Auth (protect JWT) | Redis Rate Limiters | Zod Validate│ │
+│  └────────────────────────────────────────────────────────┘ │
+│  ┌────────────────────────────────────────────────────────┐ │
+│  │ Feature Modules: auth | workspace | chat | tasks |     │ │
+│  │                  notification | search | user          │ │
+│  │ Common:          permission (workspace & channel RBAC) │ │
+│  └────────────────────────────────────────────────────────┘ │
+│  ┌──────────────────┬──────────────────┬──────────────────┐ │
+│  │ Socket.IO Server │ BullMQ Queue &   │ Interval Cleanup │ │
+│  │ (JWT + Rooms)    │ Worker (notif.)  │ Workers (60s/1h) │ │
+│  └──────────────────┴──────────────────┴──────────────────┘ │
+└──────┬──────────────────────┬────────────────────┬──────────┘
+       │                      │                    │
+┌──────▼──────┐      ┌────────▼────────┐    ┌──────▼──────┐
+│  MONGODB    │      │   POSTGRESQL    │    │    REDIS    │
+│ (Mongoose)  │      │  (Prisma ORM)   │    │  (ioredis)  │
+│ Chat & RBAC │      │ Users/Workspaces│    │ Auth/Cache/ │
+│ Documents   │      │ Tasks/Notif.    │    │ Rate/BullMQ │
+└─────────────┘      └─────────────────┘    └─────────────┘
+       │
+       ▼
+┌─────────────────────────────────────┐
+│ External Services                   │
+│ Supabase Storage (Avatars & Files)  │
+│ Resend (Transactional Emails)       │
+└─────────────────────────────────────┘
 ```
 
 ---
 
 ## Architecture Layers
 
-### 1. **Presentation Layer** (Frontend)
+### 1. **Presentation Layer (`client/`)**
 
-- React components with TypeScript
-- Zustand for global state management
-- TanStack Query for server state
-- Socket.IO client for real-time events
-- Tailwind CSS for styling
+- React 19 + strict TypeScript (`vite-plugin-react`, Tailwind CSS v4, Radix UI primitives)
+- Axios (`apiClient`) with `withCredentials: true` and single-flight `401` refresh interceptor
+- TanStack Query for server-state caching and optimistic mutations
+- Zustand (`useAuthStore`, `useWorkspaceStore`, `useUiStore`, `useRealtimeStore`) for client/session UI state
+- `socket.io-client` (`SocketIoRealtimeAdapter`) for live updates
 
-### 2. **API Layer** (Express.js)
+### 2. **HTTP & Middleware Layer (`server/src/app.js`)**
 
-- **Routes**: Define HTTP endpoints
-- **Controllers**: Handle request/response
-- **Middleware**: Auth, validation, error handling
+Route mounts in `src/app.js`:
 
-```
-Request → Middleware Pipeline → Route → Controller → Service → Response
-```
+- `/api/auth` — Authentication routes (per-endpoint Redis rate limiters on register/login/forgot-password)
+- `/api/workspaces` — `apiLimiter` + `protect` + `workspaceRoutes` (plus `/:workspaceId/permissions`)
+- `/api/workspaces/:workspaceId/chat` — `chatRoutes` (`chatRateLimiter` + `protect`, mounting channels, members, messages, invitations, attachments, DMs, reactions, read receipts, tasks, presence, and channel permissions)
+- `/api/workspaces/:workspaceId/search` — `apiLimiter` + `protect` + `searchRoutes`
+- `/api/notifications` — `apiLimiter` + `protect` + `notificationRoutes`
+- `/api/users` — `apiLimiter` + `protect` + `userRoutes`
+- `GET /health` — Health check (`{ status: "ok" }`)
 
-### 3. **Service Layer** (Business Logic)
+Note: When `NODE_ENV === "development"`, `apiLimiter` in `src/app.js` and Redis-backed limiters in `src/middleware/rateLimitter.middleware.js` bypass throttling.
 
-Each feature has dedicated service files:
+Request flow:
 
-- `auth.service.js` - User authentication & token management
-- `chat.service.js` - Message operations & channels
-- `workspace.service.js` - Team & member management
-- `task.service.js` - Task CRUD & status updates
-- `notification.service.js` - Alert generation & delivery
-
-Services handle:
-
-- ✅ Validation & data transformation
-- ✅ Cross-database queries
-- ✅ Business rule enforcement
-- ✅ Error handling
-
-### 4. **Data Access Layer** (Models & ORMs)
-
-```
-Mongoose (MongoDB)           Prisma ORM (PostgreSQL)
-├── Message                  ├── User
-├── Channel                  ├── Workspace
-├── Reaction                 ├── WorkspaceMember
-├── ReadReceipt              ├── Task
-├── UserPresence (Redis)     ├── Subtask
-└── BlockList                └── Notification
+```text
+Request → Global Middleware (Helmet, CORS, Morgan, JSON/Cookie)
+        → Route Limiter & protect (JWT)
+        → Membership / Permission Middleware
+        → Zod validate Middleware
+        → Controller (asyncHandler) → Service → apiResponse / Error Handler
 ```
 
-### 5. **Infrastructure Layer**
+### 3. **Service Layer (`server/src/features/*`)**
 
-- **Express.js**: HTTP server & routing
-- **Socket.IO**: Real-time websocket communication
-- **Bull**: Job queue for async tasks
-- **Winston/Morgan**: Logging & monitoring
-- **JWT + bcryptjs**: Auth & security
+Dedicated service modules encapsulate business logic, cross-store coordination (Prisma + Mongoose + Redis), authorization checks, BullMQ job enqueueing, and domain errors (`apiError`).
+
+### 4. **Data Access Layer**
+
+```text
+Mongoose (MongoDB)                 Prisma ORM (PostgreSQL)
+├── Channel                        ├── User
+├── ChannelMember                  ├── UserPreference
+├── ChannelInvitation              ├── Workspace
+├── Message                        ├── WorkspaceMember
+├── MessageAttachment              ├── Task
+├── Reaction                       ├── TaskAssignment
+├── ReadReceipt                    ├── Subtask
+├── ChatPermission                 ├── TaskComment
+└── WorkspacePermission            ├── TaskActivity
+                                   ├── Notification
+                                   └── NotificationPreference
+```
 
 ---
 
 ## Data Flow
 
-### Example: Sending a Message
+### Example: Sending a Chat Message or Emoji Reaction
 
-```
-1. CLIENT SIDE
-   ↓
-   User types message in chat UI
-   → Zustand updates local state optimistically
-   → emit 'send_message' via Socket.IO
-   → TanStack Query invalidates cache
+Chat writes are submitted over **REST HTTP** (there is no client-to-server WebSocket message-send event). Socket.IO is used for **server-to-client broadcasts**, room membership, and typing indicators.
 
-2. SERVER SIDE (Socket Handler)
-   ↓
-   Receive 'send_message' with { channelId, content, userId }
-   → Authenticate user (JWT from socket auth)
-   → Validate message format & permissions
-   → Save to MongoDB via Message.create()
-   → Queue notification jobs in Bull (Redis)
+```text
+1. CLIENT SIDE (HTTP POST)
+   → TanStack Query mutation applies optimistic state
+   → POST /api/workspaces/:workspaceId/chat/channels/:channelId/messages
+     (or POST .../messages/:messageId/reactions with { emoji })
 
-3. SERVER BROADCASTS
-   ↓
-   emit 'new_message' to all users in channel room
-   → Send push notification if user offline
-   → Update read receipts if already read
+2. SERVER SIDE (Controller & Service)
+   → protect verifies Bearer JWT
+   → checkWorkspaceMembership & checkChannelMembership validate access
+   → checkPermission("messages.send") or checkPermission("reactions.add")
+   → Zod validates payload (reactions use Unicode RGI_Emoji regex /^\p{RGI_Emoji}$/v)
+   → Persist Message / Reaction in MongoDB (Reaction uses Mongoose transaction)
+
+3. SERVER BROADCASTS (Socket.IO)
+   → emitToChannel(channelId, "message:created", { channelId, message })
+     or emitToChannel(channelId, "reaction:added", { channelId, messageId, reaction })
 
 4. CLIENT RECEIVES
-   ↓
-   Socket event 'new_message' received
-   → TanStack Query refetch channel messages
-   → Zustand updates message list
-   → UI re-renders with new message
+   → SocketIoRealtimeAdapter receives event in useRealtimeSync
+   → Updates TanStack Query infinite message cache directly
 ```
 
-### Example: Creating a Task
+### Example: Creating a Channel Task
 
-```
-1. CLIENT → POST /api/tasks
-   { title, assignee, deadline, workspaceId }
+```text
+1. CLIENT → POST /api/workspaces/:workspaceId/chat/channels/:channelId/tasks
+   { title, description?, priority?, status?, deadline? }
 
-2. CONTROLLER
-   ↓
-   Validate request
-   → Check user has permission in workspace
-   → Call taskService.createTask()
+2. MIDDLEWARE
+   → protect → checkWorkspaceMembership → checkChannelMembership
+   → checkChannelNotRemoved → checkGroupChannel → checkChannelNotArchived
+   → checkPermission("tasks.create") → Zod validate
 
-3. SERVICE (Business Logic)
-   ↓
-   Create task in PostgreSQL (Prisma)
-   → Create notification record
-   → Enqueue reminder job (due in 24h)
-   → Log activity to audit trail
-
-4. RESPONSE
-   ↓
-   Return created task with ID & timestamps
-   → Client updates cache
-   → Socket broadcasts to workspace members
-   → Assignee gets real-time notification
+3. SERVICE (task.service.js)
+   → Computes concurrency-safe boardPosition in PostgreSQL
+   → Creates Task and TaskActivity (TASK_CREATED) via Prisma
+   → Emits Socket.IO task:created event
+   → Enqueues notifications via BullMQ (when applicable, e.g. assignees/updates)
 ```
 
 ---
 
 ## Database Design
 
-### MongoDB (Ephemeral/Real-time Data)
+### MongoDB (`Mongoose` Models)
 
-```javascript
-// Messages
-{
-  _id: ObjectId,
-  channelId: ObjectId,
-  userId: string,
-  content: string,
-  parentId: ObjectId,        // for threaded replies
-  reactions: [{ emoji, users }],
-  attachments: [{ url, type }],
-  createdAt: Date,
-  updatedAt: Date,
-  deletedAt: Date             // soft delete
-}
+- **`Channel`** (`channel.models.js`): `name`, `description`, `avatarUrl`, `type` (`"GROUP" | "DM"`), `dmKey`, `workspaceId`, `createdBy`, `removedBy`, `pinnedMessages` (`ObjectId[]`), `lastMessage` embedded snapshot, `memberCount`, `topic`, `isPrivate`, `isArchived`, `isRemoved`. Memberships live in `ChannelMember`, not embedded on `Channel`.
+- **`ChannelMember`** (`channelMember.models.js`): `channelId`, `userId`, `role` (`"ADMIN" | "MANAGER" | "MEMBER"`), `joinedAt`, `invitedBy`, `isMuted`, `mutedUntil`, `isRemoved`, `removedBy`. Unique index on `{ channelId, userId }`.
+- **`ChannelInvitation`** (`channelInvitation.models.js`): Channel invite lifecycle (`pending`, `accepted`, `rejected`, `revoked`).
+- **`Message`** (`message.models.js`): `channelId`, `senderId`, `content`, `type` (`"TEXT" | "FILE" | "IMAGE" | "VIDEO" | "AUDIO"`), `hasAttachments`, `attachmentCount`, `reactionsCount`, `parentId` (threads), `replyCount`, `isEdited`, `isDeleted`, `deletedAt`, `deletedBy`. Includes partial pagination index, sender history, thread replies, and text search index (`{ channelId: 1, content: "text" }`).
+- **`Reaction`** (`reaction.models.js`): Separate collection with `messageId`, `userId`, `emoji` (Unicode string). Unique compound index `{ messageId: 1, userId: 1, emoji: 1 }`.
+- **`MessageAttachment`** (`messageAttachment.models.js`): Metadata (`url`, `name`, `size`, `mimeType`, `key`, `fileType`), upload lease (`uploadStatus`, `uploadLeaseExpiresAt`), and Supabase cleanup lease (`storageCleanupStatus`, `cleanupLeaseExpiresAt`).
+- **`ReadReceipt`** (`readReceipts.models.js`): `channelId`, `userId`, `lastReadMessageId`, `lastReadAt`, `unreadCount`, `status`. Unique index on `{ channelId, userId }`.
+- **`WorkspacePermission` & `ChatPermission`**: Per-workspace configurable role permission matrices cached in Redis.
 
-// Channels
-{
-  _id: ObjectId,
-  workspaceId: string,
-  name: string,
-  description: string,
-  isPrivate: boolean,
-  createdBy: string,
-  members: [string],          // user IDs
-  createdAt: Date
-}
+### PostgreSQL (`prisma/schema.prisma`)
 
-// ReadReceipts
-{
-  _id: ObjectId,
-  channelId: ObjectId,
-  userId: string,
-  lastReadMessageId: ObjectId,
-  lastReadAt: Date
-}
-```
+All PostgreSQL models use UUID primary keys (`@id @default(uuid())`):
 
-### PostgreSQL (Persistent Data - Prisma)
+- **`User`** (`id`, `firstName`, `lastName`, `username`, `email`, `password`, `provider`, `status`, `is_verified`, `avatar_url`, `avatarKey`, `bio`, `title`, `customStatus`, `statusEmoji`, `last_seen`, `deleted_at`) and **`UserPreference`** (`theme`, `messageDensity`, `sidebarCollapsed`, `soundEnabled`, `desktopNotifications`, `enterToSend`, `language`).
+- **`Workspace`** (`id`, `name`, `slug`, `logo_url`, `owner_id`, `deleted_at`) and **`WorkspaceMember`** (`workspace_id`, `user_id`, `role`: `OWNER | MANAGER | MEMBER | GUEST`, `is_active`, unique `[workspace_id, user_id]`).
+- **`Task`** (`id`, `workspaceId`, `channelId`, `title`, `description`, `status`: `TODO | IN_PROGRESS | REVIEW | DONE`, `priority`: `LOW | MEDIUM | HIGH | CRITICAL`, `createdBy`, `deadline`, `boardPosition`, `completedAt`, `deletedAt`), plus **`TaskAssignment`**, **`Subtask`**, **`TaskComment`**, and **`TaskActivity`**.
+- **`Notification`** (7-day `expireAt` default) and **`NotificationPreference`** (`inAppEnabled`, per-event `email*` / `push*` flags, `quietHoursEnabled`, `quietHoursStart`, `quietHoursEnd`, `timezone`).
 
-```prisma
-model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  passwordHash  String
-  displayName   String
-  avatar        String?
-  workspaces    WorkspaceMember[]
-  tasks         Task[]
-  createdAt     DateTime  @default(now())
-}
+### Redis (`ioredis`, `src/utils/redisKey.js`)
 
-model Workspace {
-  id            String    @id @default(cuid())
-  name          String
-  ownerId       String
-  members       WorkspaceMember[]
-  tasks         Task[]
-  createdAt     DateTime  @default(now())
-}
+```text
+Auth & Tokens:
+├── pending:user:{hashedToken}            → Pending unverified registration (15m TTL)
+├── verify:token:{hashedToken}            → Email verification token lookup
+├── verify:user:{userId}                  → User verification cooldown/lookup
+├── reset:token:{hashedToken}             → Password reset token (15m TTL)
+├── reset:user:{userId}                   → Password reset user lookup
+└── refresh:{userId}:{tokenId}            → Active refresh token family/session (7d TTL)
 
-model Task {
-  id            String    @id @default(cuid())
-  workspaceId   String
-  title         String
-  status        String    // "TODO" | "IN_PROGRESS" | "DONE"
-  assignees     TaskAssignment[]
-  deadline      DateTime?
-  createdAt     DateTime  @default(now())
-}
-```
+Cache & Rate Limiting:
+├── rl:{prefix}:{key}                     → rate-limit-redis counters
+├── cache:workspace:{workspaceId}
+├── cache:workspace:{workspaceId}:members
+├── cache:user:{userId}:workspaces
+├── cache:channel:{channelId}
+├── cache:workspace:{workspaceId}:channels
+├── cache:channel:{channelId}:members
+├── cache:workspace-permissions:{workspaceId}:{role}
+└── cache:permissions:{workspaceId}:{role}
 
-### Redis (Session & Cache)
-
-```
-Key Patterns:
-├── session:{userId}:{tokenId}      → User session data (TTL: 7d)
-├── typing:{channelId}:{userId}     → Typing indicator (TTL: 5s)
-├── presence:{workspaceId}:{userId} → User online status (TTL: 30m)
-└── workspace:{id}:members          → Member list cache (TTL: 1h)
+Real-Time Presence & Typing:
+├── presence:workspace:{workspaceId}:user:{userId} → Redis Set of active socket IDs (websocket.presence.js)
+├── presence:{workspaceId}:{userId}                → 30s presence cache (userPresence.service.js)
+└── typing:{channelId}:{userId}                    → Typing key pattern
 ```
 
 ---
 
 ## Real-Time Communication
 
-### Socket.IO Events
+### Socket.IO Events (`src/realtime/websocket.events.js` & `websocket.handlers.js`)
 
 #### Client → Server
 
-| Event             | Payload                        | Purpose                      |
-| ----------------- | ------------------------------ | ---------------------------- |
-| `join_channel`    | `{ channelId }`                | Subscribe to channel updates |
-| `leave_channel`   | `{ channelId }`                | Unsubscribe from channel     |
-| `send_message`    | `{ channelId, content }`       | Broadcast message to channel |
-| `typing_start`    | `{ channelId }`                | Notify typing                |
-| `typing_stop`     | `{ channelId }`                | Clear typing indicator       |
-| `update_presence` | `{ status, currentChannelId }` | Update user presence         |
+| Event | Payload | Purpose |
+| --- | --- | --- |
+| `channel:join` | `{ channelId }` | Verify channel membership and join `channel:<channelId>` room (returns `{ success, message }` ack) |
+| `channel:leave` | `{ channelId }` | Leave `channel:<channelId>` room and stop typing timer |
+| `typing:started` | `{ channelId }` | Broadcast `typing:started` to `channel:<channelId>` with `5s` server auto-stop timeout |
+| `typing:stopped` | `{ channelId }` | Clear typing timer and broadcast `typing:stopped` |
 
 #### Server → Client
 
-| Event          | Payload                 | Purpose                |
-| -------------- | ----------------------- | ---------------------- |
-| `new_message`  | Message object          | New message in channel |
-| `user_typing`  | `{ userId, channelId }` | User is typing         |
-| `user_joined`  | `{ userId, channelId }` | User joined channel    |
-| `task_updated` | Task object             | Task status changed    |
-| `notification` | Notification object     | New in-app alert       |
+- **Chat & DMs**: `dm:created`, `message:created`, `message:updated`, `message:deleted`, `messages:deleted`, `reaction:added`, `reaction:removed`, `read_receipt:created`, `read_receipt:updated`, `typing:started`, `typing:stopped`, `presence:updated`
+- **Tasks**: `task:created`, `task:updated`, `task:deleted`, `task:assignee_added`, `task:assignee_removed`, `task:status_changed`, `task:comment_created`, `task:board_updated`
+- **Notifications & Users**: `notification:created`, `notification:read`, `notification:all_read`, `notification:deleted`, `user:profile_updated`, `user:preferences_updated`
 
-### Connection Lifecycle
+### Connection Lifecycle (`src/realtime/websocket.server.js`)
 
-```
-1. CLIENT CONNECTS
-   └─→ Socket.IO handshake
-   └─→ Server validates JWT token
-   └─→ Store socket ID with user session
-
-2. USER JOINS CHANNEL
-   └─→ emit 'join_channel' { channelId }
-   └─→ Server adds socket to channel room
-   └─→ Broadcast 'user_joined' to all members
-
-3. MESSAGE SENT
-   └─→ emit 'send_message' { channelId, content }
-   └─→ Server validates & saves to MongoDB
-   └─→ emit 'new_message' to channel room
-   └─→ Clients update UI
-
-4. CLIENT DISCONNECTS
-   └─→ Server removes socket from all rooms
-   └─→ Emit 'user_left' to notify connection drop
-   └─→ Attempt reconnection (exponential backoff)
-```
+1. Client connects via `socket.io-client` passing `auth: { token: accessToken }` and `withCredentials: true`.
+2. `authenticateWebSocket` (`websocket.auth.js`) verifies the JWT access token from `socket.handshake.auth?.token`.
+3. Server joins `user:<userId>`, and `registerPresence` (`websocket.presence.js`) joins `workspace:<workspaceId>` for all active workspaces, adding `socket.id` to `presence:workspace:<workspaceId>:user:<userId>` and emitting `presence:updated` (`"online"`) on first connection.
+4. On active channel navigation, client emits `channel:join`; on disconnect, `unregisterPresence` removes `socket.id` and emits `"offline"` when no sockets remain.
 
 ---
 
 ## Authentication & Security
 
-### JWT Flow
+### Registration, Login & Refresh Flow
 
-```
-┌──────────────┐
-│   Register   │
-└──────┬───────┘
-       │ POST /api/auth/register
-       │ { email, password, name }
-       ▼
-┌─────────────────────────┐
-│ Hash password (bcryptjs)│
-│ Create user in PostgreSQL│
-└──────┬──────────────────┘
-       │
-       ▼
-┌────────────────────────────┐
-│ Generate JWT token         │
-│ exp: now + 7d              │
-│ sub: userId                │
-└──────┬─────────────────────┘
-       │ Store in Redis
-       │ Redis key: session:{userId}:{tokenId}
-       │ TTL: 7 days
-       │
-       ▼
-    RETURN TOKEN TO CLIENT
-
-┌──────────────────────────────┐
-│  Client stores in localStorage│
-│  or HttpOnly cookie           │
-└────────────┬─────────────────┘
-             │
-             ▼ (Every request)
-┌─────────────────────────────┐
-│ Authentication Middleware    │
-│ 1. Extract token from header│
-│ 2. Verify JWT signature     │
-│ 3. Check Redis session      │
-│ 4. Attach user to req       │
-└─────────────────────────────┘
-```
+1. **Register (`POST /api/auth/register`)**: Hashes password with `bcryptjs` and stores pending registration data in Redis (`pending:user:<hashedToken>`, `15m` TTL). In `NODE_ENV === "development"`, logs the verification URL to console; otherwise sends an email via Resend.
+2. **Verify Email (`POST /api/auth/verify-email`)**: Consumes Redis pending record, creates the `User` row in PostgreSQL, issues `accessToken` (`15m` default) in JSON and `refreshToken` (`7d` default) in Redis + `httpOnly` cookie (`sameSite: "strict"`, `path: "/api/auth/refresh-token"`, `secure` in production).
+3. **Login (`POST /api/auth/login`)**: Verifies credentials (`bcryptjs`), stores refresh token in Redis (`refresh:<userId>:<tokenId>`), sets the `refreshToken` `httpOnly` cookie, and returns `{ user, accessToken }`.
+4. **Protected Requests**: Clients send `Authorization: Bearer <accessToken>`; `protect` (`auth.middleware.js`) verifies the JWT signature and attaches `req.user`. On `401`, `client/` triggers a single-flight `POST /api/auth/refresh-token` cookie rotation before retrying.
 
 ### Role-Based Access Control (RBAC)
 
-```
-Workspace Hierarchy:
-├── OWNER (1 per workspace)
-│   └─ Full access to all features
-│   └─ Can manage members & roles
-│   └─ Can view audit logs
-│
-├── MANAGER
-│   └─ Create/edit tasks
-│   └─ Assign tasks to members
-│   └─ View analytics
-│   └─ Cannot manage workspace settings
-│
-├── MEMBER
-│   └─ Can join channels
-│   └─ Can message & comment
-│   └─ Can view assigned tasks
-│
-└── GUEST (optional)
-    └─ Read-only access
-    └─ Cannot post messages
-```
-
-Middleware check:
-
-```javascript
-checkRole(["OWNER", "MANAGER"], async (req, res, next) => {
-  const { workspaceId } = req.params;
-  const member = await WorkspaceMember.findOne({
-    userId: req.user.id,
-    workspaceId,
-  });
-  if (!member || !["OWNER", "MANAGER"].includes(member.role)) {
-    return res.status(403).json({ error: "Unauthorized" });
-  }
-  next();
-});
-```
+- **Workspace Roles (`WorkspaceRole` in Prisma)**: `OWNER`, `MANAGER`, `MEMBER`, `GUEST`
+  - `OWNER` has full workspace privileges (rename/delete workspace, transfer ownership, manage workspace and chat permission matrices).
+  - `WorkspacePermission` (MongoDB, `WORKSPACE_ROLES = ["MANAGER", "MEMBER"]` in `permission.constants.js`) configures `channels` (`create`, `edit`, `delete`, `archive`) and `channelMembers` (`invite`, `canRemove`, `manageRoles`).
+- **Channel Roles (`ChannelMember.role` in MongoDB)**: `ADMIN`, `MANAGER`, `MEMBER`
+  - `ChatPermission` (MongoDB) configures `messages`, `attachments`, `channelMembers`, `moderation`, `reactions`, `threads`, and `tasks` permissions per channel role. Workspace `OWNER` bypasses channel-level permission checks via `permission.middleware.js`.
 
 ---
 
-## Scalability & Performance
+## Background Jobs & Cleanup Workers
 
-### Caching Strategy
+Initialized in `src/server.js` with graceful shutdown handlers:
 
-```
-L1: CLIENT SIDE
-├─ TanStack Query (stale-while-revalidate)
-├─ Zustand local state (UI state)
-└─ Browser cache (static assets)
-
-L2: REDIS
-├─ Session cache (user auth)
-├─ Presence data (30m TTL)
-├─ Channel member lists (1h TTL)
-└─ Recent messages (12h TTL)
-
-L3: DATABASE
-├─ MongoDB indexes on frequently queried fields
-├─ PostgreSQL query optimization
-└─ Archived data partition (messages > 1 year)
-```
-
-### Database Optimization
-
-**MongoDB Indexes:**
-
-```javascript
-db.messages.createIndex({ channelId: 1, createdAt: -1 });
-db.messages.createIndex({ userId: 1, createdAt: -1 });
-db.readReceipts.createIndex({ channelId: 1, userId: 1 }, { unique: true });
-```
-
-**PostgreSQL Performance:**
-
-```sql
--- Composite index for common queries
-CREATE INDEX idx_tasks_workspace_status
-ON tasks(workspace_id, status) WHERE deleted_at IS NULL;
-
--- For frequently filtered columns
-CREATE INDEX idx_workspace_member_workspace
-ON workspace_members(workspace_id);
-```
-
-### Load Balancing & Horizontal Scaling
-
-```
-                ┌────────────────────────────┐
-                │   Nginx Load Balancer      │
-                │   (Round-robin)            │
-                └──────────────┬─────────────┘
-                               │
-                ┌──────────────┬┴──────────────┐
-                │              │               │
-          ┌─────▼─────┐  ┌─────▼─────┐  ┌─────▼─────┐
-          │  Node 1    │  │  Node 2    │  │  Node 3    │
-          │:3003       │  │:3003       │  │:3003       │
-          └────┬───────┘  └────┬───────┘  └────┬───────┘
-               │                │               │
-               └────────────────┼───────────────┘
-                                │
-                ┌───────────────┼────────────────┐
-                │               │                │
-         ┌──────▼──────┐  ┌─────▼────────┐  ┌───▼────────────┐
-         │ MongoDB     │  │ PostgreSQL   │  │ Redis Cluster  │
-         │ Replica Set │  │ RDS Instance │  │ (Sentinel)     │
-         └─────────────┘  └──────────────┘  └────────────────┘
-```
-
-### Async Processing with Bull
-
-```javascript
-// Email job (non-blocking)
-emailQueue.add(
-  "send-invite",
-  { userId, email },
-  {
-    attempts: 3,
-    backoff: { type: "exponential", delay: 2000 },
-    removeOnComplete: true,
-  },
-);
-
-// Daily digest job (scheduled)
-notificationQueue.add(
-  "daily-digest",
-  {},
-  {
-    repeat: { cron: "0 8 * * *" }, // 8 AM daily
-  },
-);
-
-// Indexing job (background)
-indexQueue.add(
-  "rebuild-search",
-  { channelId },
-  {
-    priority: "low",
-  },
-);
-```
+1. **BullMQ Notification Queue (`src/features/notification/notification.queue.js`)**:
+   - Queue name: `notifications` (concurrency: `5`, attempts: `5`, exponential backoff starting at `5000ms`).
+   - Job types: `dispatch-notification` (creates notification records, broadcasts `notification:created` via Socket.IO, schedules email) and `send-email` (delivers email via Resend honoring user preferences & quiet hours).
+2. **Attachment Cleanup Worker (`src/features/chat/messageAttachment/messageAttachment.cleanup.js`)**:
+   - Interval: every `60s`, batch size `50`, atomic `5m` claim lease (`cleanupLeaseExpiresAt`).
+   - Recovers stalled `UPLOADING` records past `uploadLeaseExpiresAt` and deletes soft-deleted attachment objects from Supabase Storage.
+3. **Notification Cleanup Worker (`src/features/notification/notification.cleanup.js`)**:
+   - Runs on startup and every `1h`, deleting notifications whose 7-day `expireAt` timestamp has passed.
 
 ---
 
-## Monitoring & Observability
+## Implemented vs. Planned
 
-### Logging Levels
-
-```javascript
-logger.info("User logged in", { userId, timestamp });
-logger.warn("Rate limit approaching", { userId, remaining: 95 });
-logger.error("Database connection failed", { error, retrying: true });
-logger.debug("Query executed", { queryTime: 185, records: 42 });
-```
-
-### Key Metrics to Track
-
-- API response times (p50, p95, p99)
-- Database query performance
-- Socket.IO connection stats
-- Job queue depth & processing time
-- Cache hit/miss ratio
-- Error rates by endpoint
-
----
-
-## References
-
-- [Express.js Best Practices](https://expressjs.com/en/advanced/best-practice-performance.html)
-- [Socket.IO Scaling Guide](https://socket.io/docs/v4/socket-io-redis/)
-- [Prisma Performance](https://www.prisma.io/docs/orm/overview/databases/postgresql#optimizing-queries)
-- [Redis Pattern Guide](https://redis.io/docs/latest/develop/develop-clients/)
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Auth (JWT + refresh rotation, verify email, password reset) | **Implemented** | OAuth providers (`GOOGLE`, `GITHUB` in Prisma enum) have no backend routes yet |
+| Workspaces, members, configurable workspace/channel permissions | **Implemented** | `WorkspacePermission` currently stores configurable rules for `MANAGER` and `MEMBER` (`GUEST` uses defaults) |
+| Channels, DMs, threads, pins, Unicode reactions, attachments, read receipts | **Implemented** | File/avatar storage uses Supabase Storage |
+| Channel-scoped Tasks & Kanban board (`TODO`/`IN_PROGRESS`/`REVIEW`/`DONE`) | **Implemented** | Scoped to `GROUP` channels; no workspace-wide `/tasks` endpoint yet |
+| Notifications + preferences + quiet hours + BullMQ email dispatch | **Implemented** | `inApp` & Resend email implemented; push notification transport is preference-only (`push*` flags) |
+| Workspace global search (`messages`, `files`, `channels`, `dms`, `users`) | **Implemented** | Global task search (`type=tasks`) is not yet implemented |
+| React 19 + TypeScript + Vite 8 frontend (`client/`) | **Implemented** | Integrated directly with Express REST API and Socket.IO |
+| Socket.IO Redis adapter for multi-instance horizontal scaling | **Planned** | Single-instance `Socket.IO` server currently |
+| Deadline reminder jobs, analytics dashboard & audit log UI | **Planned** | Not implemented |

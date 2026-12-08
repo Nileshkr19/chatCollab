@@ -4,10 +4,10 @@ Backend API and real-time WebSocket server for **chatCollab**, a multi-tenant te
 
 **📚 Documentation Navigation:**
 
-- 🏗️ [System Architecture](./ARCHITECTURE.md) — System design, data flow, and architectural decisions
+- 🏗️ [System Architecture](./ARCHITECTURE.md) — System design, data flows, database design, and background workers
 - 👤 [Authentication](./src/features/auth/README.md) — Registration, login, JWT tokens, email verification, password reset
 - 👥 [Workspaces](./src/features/workspace/README.md) — Multi-tenant teams, invitations, roles, ownership transfer
-- 💬 [Chat](./src/features/chat/README.md) — Real-time messaging, group channels, DMs, threads, attachments, reactions, presence
+- 💬 [Chat](./src/features/chat/README.md) — Channels, DMs, messages, threads, attachments, reactions, read receipts, presence
 - 📋 [Tasks](./src/features/tasks/README.md) — Channel-scoped tasks, Kanban board, subtasks, comments, activity log
 - 🔔 [Notifications](./src/features/notification/README.md) — In-app bell, preferences, quiet hours, email delivery via BullMQ
 
@@ -17,7 +17,7 @@ Backend API and real-time WebSocket server for **chatCollab**, a multi-tenant te
 
 ### 👤 Authentication
 - JWT access & refresh token authentication (`bcryptjs` password hashing)
-- Email verification, password reset flows, and Redis-backed refresh token rotation
+- Redis-staged email verification (`pending:user:*`), password reset flows, and Redis-backed refresh token rotation (`httpOnly` cookie)
 - Single-session logout and logout-all-devices
 
 ### 👥 Workspaces & Permissions
@@ -27,9 +27,9 @@ Backend API and real-time WebSocket server for **chatCollab**, a multi-tenant te
 
 ### 💬 Real-Time Chat
 - Group channels (public/private, archived/removed states) and 1-to-1 direct messages (`DM`)
-- Socket.IO messaging, threaded replies, emoji reactions, pinning, and message editing/soft deletion
-- File/media attachments stored in Supabase Storage with orphan cleanup workers
-- Read receipts, typing indicators (`5s` TTL), and Redis-backed user presence
+- REST message & Unicode `RGI_Emoji` reaction endpoints paired with Socket.IO real-time broadcasts, threaded replies, pinning, editing, and soft deletion
+- File/media attachments stored in Supabase Storage with magic-byte inspection (`file-type`) and lease-based orphan cleanup workers
+- Read receipts, typing indicators (`5s` server auto-stop), and Redis-backed user presence
 
 ### 📋 Tasks & Kanban Board
 - Channel-scoped tasks (`GROUP` channels only) with statuses (`TODO`, `IN_PROGRESS`, `REVIEW`, `DONE`), priorities (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), and deadlines
@@ -38,9 +38,9 @@ Backend API and real-time WebSocket server for **chatCollab**, a multi-tenant te
 - Real-time `task:*` Socket.IO broadcasts and task assignment/update/completion notifications
 
 ### 🔔 Notifications & Background Jobs
-- In-app notification feed, unread count tracking, read/mark-all-read, and 7-day TTL cleanup
+- In-app notification feed, unread count tracking, read/mark-all-read, and 7-day TTL cleanup (`1h` worker)
 - User preferences (`inAppEnabled`, per-event email/push flags, timezone-aware quiet hours)
-- Redis + BullMQ queue for async dispatch and transactional email delivery via Resend
+- Redis + BullMQ `notifications` queue for async dispatch and transactional email delivery via Resend
 
 ### 🔍 Global Search & User Profiles
 - Workspace-scoped global search across messages, files, channels, DMs, and users (`/api/workspaces/:workspaceId/search`)
@@ -66,11 +66,12 @@ Backend API and real-time WebSocket server for **chatCollab**, a multi-tenant te
 ## Project Structure
 
 ```text
-chatCollab/
+server/
 ├── ARCHITECTURE.md                  # System architecture overview
 ├── prisma/
 │   ├── schema.prisma                # PostgreSQL schema (Users, Workspaces, Tasks, Notifications)
 │   └── migrations/                  # Prisma migration history
+├── prisma.config.js                 # Prisma CLI configuration
 ├── scripts/
 │   └── migration/                   # Maintenance / data migration scripts
 ├── src/
@@ -136,12 +137,12 @@ npm install
 
 ### 3. Configure environment variables
 
-Create a `.env` file in the repository root with the variables below:
+Create a `.env` file in `server/` with the variables below:
 
 | Variable | Required | Description |
 |---|---|---|
-| `PORT` | No | HTTP server port (default `3000`) |
-| `NODE_ENV` | No | `development` or `production` (`development` bypasses rate limiting) |
+| `PORT` | No | HTTP server port (default `3000`; set `5000` if matching client `.env.development`) |
+| `NODE_ENV` | No | `development` or `production` (`development` bypasses rate limiters and logs verification/reset URLs) |
 | `DATABASE_URL` | Yes | PostgreSQL connection string for Prisma |
 | `MONGODB_URI` | Yes | MongoDB connection string |
 | `REDIS_URL` | Yes | Redis connection URI |
@@ -150,8 +151,8 @@ Create a `.env` file in the repository root with the variables below:
 | `JWT_REFRESH_TOKEN` | Yes | Secret used to sign/verify JWT refresh tokens |
 | `JWT_REFRESH_TOKEN_EXPIRATION` | No | Refresh token TTL (default `7d`) |
 | `CLIENT_URL` | No | Allowed CORS origin for API & Socket.IO (default `http://localhost:5173`) |
-| `FRONTEND_URL` | No | Frontend base URL used in email verification/invite links |
-| `RESEND_API_KEY` | Yes | Resend API key for email delivery |
+| `FRONTEND_URL` | No | Frontend base URL used in email verification/reset links |
+| `RESEND_API_KEY` | Yes* | Resend API key for email delivery (*logged to console in `NODE_ENV=development` for auth emails) |
 | `EMAIL_FROM` | No | Sender address for outgoing emails |
 | `SUPABASE_URL` | Yes | Supabase project URL for object storage |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase service-role key for uploads/deletions |
@@ -189,10 +190,10 @@ The server starts on `http://localhost:3000` (or your configured `PORT`). Health
 - `Message`, `MessageAttachment`, `Reaction`, `ReadReceipt`
 - `ChatPermission`, `WorkspacePermission`
 
-### Redis Key Patterns (`src/utils/redisKey.js`)
-- `refresh:{userId}:{tokenId}`, `pending:user:{hashedToken}`, `verify:token:{hashedToken}`, `reset:token:{hashedToken}`
-- `cache:workspace:{workspaceId}`, `cache:channel:{channelId}`, `cache:permissions:{workspaceId}:{role}`, `cache:workspace-permissions:{workspaceId}:{role}`
-- `presence:{workspaceId}:{userId}`, `typing:{channelId}:{userId}`, `rl:{prefix}:{key}`
+### Redis Key Patterns (`src/utils/redisKey.js` & `websocket.presence.js`)
+- `refresh:{userId}:{tokenId}`, `pending:user:{hashedToken}`, `verify:token:{hashedToken}`, `verify:user:{userId}`, `reset:token:{hashedToken}`, `reset:user:{userId}`
+- `cache:workspace:{workspaceId}`, `cache:workspace:{workspaceId}:members`, `cache:user:{userId}:workspaces`, `cache:channel:{channelId}`, `cache:workspace:{workspaceId}:channels`, `cache:channel:{channelId}:members`, `cache:permissions:{workspaceId}:{role}`, `cache:workspace-permissions:{workspaceId}:{role}`
+- `presence:workspace:{workspaceId}:user:{userId}` (Socket.IO connection set), `presence:{workspaceId}:{userId}` (30s HTTP presence cache), `typing:{channelId}:{userId}`, `rl:{prefix}:{key}`
 
 ---
 
@@ -211,6 +212,7 @@ POST   /api/auth/logout
 POST   /api/auth/logout-all
 POST   /api/auth/verify-email
 POST   /api/auth/forgot-password
+POST   /api/auth/resend-forgot-password-email?email=
 POST   /api/auth/reset-password
 GET    /api/auth/me
 
@@ -224,24 +226,36 @@ GET    /api/users/me/preferences
 PATCH  /api/users/me/preferences
 GET    /api/users/:userId
 
-# Workspaces & Search
+# Workspaces, Members, Permissions & Search
 POST   /api/workspaces
 GET    /api/workspaces
 GET    /api/workspaces/:workspaceId
 PATCH  /api/workspaces/:workspaceId
 DELETE /api/workspaces/:workspaceId
+GET    /api/workspaces/:workspaceId/members
+POST   /api/workspaces/:workspaceId/members/invite
+PATCH  /api/workspaces/:workspaceId/members/:userId
+DELETE /api/workspaces/:workspaceId/members/:userId
+POST   /api/workspaces/:workspaceId/leave
+POST   /api/workspaces/:workspaceId/transfer-ownership
+GET    /api/workspaces/:workspaceId/permissions
+PATCH  /api/workspaces/:workspaceId/permissions/:role
+PUT    /api/workspaces/:workspaceId/permissions/:role/reset
 GET    /api/workspaces/:workspaceId/search?q=...
 
-# Chat & Channel Tasks
+# Chat, Presence & Channel Tasks (mounted under /api/workspaces/:workspaceId/chat)
 /api/workspaces/:workspaceId/chat/channels
-/api/workspaces/:workspaceId/chat/dms
-/api/workspaces/:workspaceId/chat/permissions
 /api/workspaces/:workspaceId/chat/channels/:channelId/members
+/api/workspaces/:workspaceId/chat/channels/:channelId/invitations
 /api/workspaces/:workspaceId/chat/channels/:channelId/messages
+/api/workspaces/:workspaceId/chat/channels/:channelId/messages/:messageId/reactions
 /api/workspaces/:workspaceId/chat/channels/:channelId/attachments
 /api/workspaces/:workspaceId/chat/channels/:channelId/read-receipts
 /api/workspaces/:workspaceId/chat/channels/:channelId/tasks
 /api/workspaces/:workspaceId/chat/channels/:channelId/tasks/board
+/api/workspaces/:workspaceId/chat/dms
+/api/workspaces/:workspaceId/chat/presence
+/api/workspaces/:workspaceId/chat/permissions
 
 # Notifications
 GET    /api/notifications
@@ -299,13 +313,13 @@ node --loader ./src/path-alias-loader.js --test src/features/tasks/tests/*.test.
 - [x] Project setup & multi-database connections (PostgreSQL, MongoDB, Redis)
 - [x] Authentication (register, login, JWT rotation, verification, password reset)
 - [x] Workspace management, RBAC & configurable channel permissions
-- [x] Real-time chat (channels, DMs, threads, reactions, read receipts, presence)
+- [x] Real-time chat (channels, DMs, threads, Unicode reactions, read receipts, presence)
 - [x] File & avatar uploads (Supabase Storage + cleanup workers)
 - [x] Channel-scoped task management, Kanban board, subtasks, comments & activity history
 - [x] Notifications, preferences, quiet hours & BullMQ email dispatch
 - [x] Workspace-scoped global search & user preferences
-- [ ] React + Vite frontend application (upcoming)
-- [ ] Deadline reminders, manager analytics dashboard & global task search
+- [x] React + Vite frontend application (`client/`)
+- [ ] OAuth login (Google/GitHub), deadline reminders, manager analytics dashboard & global task search
 - [ ] Production deployment
 
 ---
