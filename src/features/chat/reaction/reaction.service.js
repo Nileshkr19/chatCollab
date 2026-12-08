@@ -2,7 +2,21 @@ import mongoose from "mongoose";
 import Reaction from "./reaction.models.js";
 import Message from "../message/message.models.js";
 import logger from "@utils/logger";
+import apiError from "@utils/apiError.js";
 import { getUsersByIds } from "../../auth/user-access.service.js";
+
+export const getReactionSummaryService = async (messageId, emoji) => {
+  const rows = await Reaction.find({ messageId, emoji })
+    .select("userId")
+    .lean();
+  const userIds = rows.map((row) => String(row.userId));
+  return {
+    emoji,
+    count: userIds.length,
+    userIds,
+    reactedByMe: false,
+  };
+};
 
 export const addReactionService = async (
   channelId,
@@ -13,7 +27,7 @@ export const addReactionService = async (
   const users = await getUsersByIds([userId]);
 
   if (users.length === 0) {
-    throw new Error("User not found");
+    throw new apiError(404, "User not found");
   }
 
   const session = await mongoose.startSession();
@@ -28,7 +42,7 @@ export const addReactionService = async (
       }).session(session);
 
       if (!message) {
-        throw new Error("Message not found");
+        throw new apiError(404, "Message not found");
       }
 
       const [createdReaction] = await Reaction.create(
@@ -47,6 +61,11 @@ export const addReactionService = async (
 
     logger.info(`Reaction added for message ${messageId} by user ${userId}`);
     return reaction;
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw new apiError(409, "You have already reacted with this emoji");
+    }
+    throw err;
   } finally {
     await session.endSession();
   }
@@ -70,7 +89,7 @@ export const removeReactionService = async (
       }).session(session);
 
       if (!message) {
-        throw new Error("Message not found");
+        throw new apiError(404, "Message not found");
       }
 
       reaction = await Reaction.findOneAndDelete(
@@ -79,7 +98,7 @@ export const removeReactionService = async (
       );
 
       if (!reaction) {
-        throw new Error("Reaction not found");
+        throw new apiError(404, "Reaction not found");
       }
 
       await Message.updateOne(
@@ -123,7 +142,7 @@ export const removeAllReactionsService = async (messageId) => {
         .select("_id");
 
       if (!message) {
-        throw new Error("Message not found");
+        throw new apiError(404, "Message not found");
       }
 
       const result = await Reaction.deleteMany({ messageId }, { session });
@@ -173,7 +192,7 @@ export const getReactionsForMessageService = async (channelId, messageId) => {
     .lean();
 
   if (!message) {
-    throw new Error("Message not found");
+    throw new apiError(404, "Message not found");
   }
   const groupedReactions = await Reaction.aggregate([
     {
@@ -218,7 +237,7 @@ export const getReactionsByEmojiService = async (channelId, messageId, emoji) =>
     .lean();
 
   if (!message) {
-    throw new Error("Message not found");
+    throw new apiError(404, "Message not found");
   }
 
   const reactions = await Reaction.find({
@@ -234,7 +253,7 @@ export const getReactionsByEmojiService = async (channelId, messageId, emoji) =>
     logger.warn(
       `No users found who reacted with ${emoji} for message ${messageId}`,
     );
-    throw new Error("No users found for the given emoji reaction");
+    throw new apiError(404, "No users found for the given emoji reaction");
   }
 
   logger.info(

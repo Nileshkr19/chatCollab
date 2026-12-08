@@ -49,7 +49,7 @@ export const getWorkspacePermissionController = asyncHandler(
 export const updateWorkspacePermissionController = asyncHandler(
   async (req, res) => {
     const { workspaceId, role } = req.params;
-    const { permissions } = req.body;
+    const permissions = req.body?.permissions ?? req.body;
 
     const updatedPermission = await updateWorkspacePermissionService(
       workspaceId,

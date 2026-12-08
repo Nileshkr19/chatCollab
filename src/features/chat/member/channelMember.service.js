@@ -112,7 +112,7 @@ export const addChannelMemberService = async (
           isMuted: false,
           mutedUntil: null,
         },
-        { new: true },
+        { returnDocument: "after" },
       ).lean(),
 
       Channel.findByIdAndUpdate(channelId, { $inc: { memberCount: 1 } }),
@@ -194,7 +194,7 @@ export const removeChannelMemberService = async (
         removedBy,
       },
       {
-        new: true,
+        returnDocument: "after",
       },
     ).lean(),
 
@@ -363,7 +363,7 @@ export const leaveChannelService = async (
       removedBy: userId,
     },
     {
-      new: true,
+      returnDocument: "after",
     },
   ).lean();
 

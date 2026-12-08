@@ -1,16 +1,26 @@
 import asyncHandler from "@utils/asyncHandler.js";
 import apiResponse from "@utils/apiResponse.js";
+import logger from "@utils/logger";
 import {
   addReactionService,
   removeReactionService,
   removeAllReactionsService,
   getReactionsForMessageService,
   getReactionsByEmojiService,
+  getReactionSummaryService,
 } from "./reaction.service.js";
 import {
   emitToChannel,
   SOCKET_EVENTS,
 } from "../../../realtime/websocket.events.js";
+
+const safeEmitReactionEvent = (channelId, event, payload) => {
+  try {
+    emitToChannel(channelId, event, payload);
+  } catch (err) {
+    logger.warn(`Skipped socket broadcast (${event}): ${err.message}`);
+  }
+};
 
 export const addReactionController = asyncHandler(async (req, res) => {
   const { emoji } = req.body;
@@ -23,11 +33,12 @@ export const addReactionController = asyncHandler(async (req, res) => {
     userId,
     emoji,
   );
+  const summary = await getReactionSummaryService(messageId, emoji);
 
-  emitToChannel(channelId, SOCKET_EVENTS.REACTION_ADDED, {
+  safeEmitReactionEvent(channelId, SOCKET_EVENTS.REACTION_ADDED, {
     channelId,
     messageId,
-    reaction,
+    reaction: summary,
   });
 
   return res
@@ -40,17 +51,13 @@ export const removeReactionController = asyncHandler(async (req, res) => {
   const { channelId, messageId } = req.params;
   const userId = req.user.userId;
 
-  const reaction = await removeReactionService(
-    channelId,
-    messageId,
-    userId,
-    emoji,
-  );
+  await removeReactionService(channelId, messageId, userId, emoji);
+  const summary = await getReactionSummaryService(messageId, emoji);
 
-  emitToChannel(channelId, SOCKET_EVENTS.REACTION_REMOVED, {
+  safeEmitReactionEvent(channelId, SOCKET_EVENTS.REACTION_REMOVED, {
     channelId,
     messageId,
-    reaction,
+    reaction: summary,
   });
 
   return res

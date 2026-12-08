@@ -14,7 +14,7 @@ export const createReadReceipt = async (channelId, userId) => {
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       upsert: true,
       setDefaultsOnInsert: true,
       includeResultMetadata: true,
@@ -73,7 +73,7 @@ export const incrementUnreadCount = async (channelId, userId, session) => {
     { channelId, userId },
     { $inc: { unreadCount: 1 } },
     {
-      new: true,
+      returnDocument: "after",
       upsert: true,
       setDefaultsOnInsert: true,
       session,
@@ -156,7 +156,7 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
           $setOnInsert: { channelId, userId },
         },
         {
-          new: true,
+          returnDocument: "after",
           upsert: true,
           setDefaultsOnInsert: true,
           session,
@@ -215,7 +215,7 @@ export const updateLastReadMessage = async (channelId, userId, messageId) => {
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
         },
       );

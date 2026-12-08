@@ -68,7 +68,7 @@ export const startAttachmentCleanupWorker = () => {
               },
             },
             {
-              new: true,
+              returnDocument: "after",
               sort: { createdAt: 1 },
             },
           )

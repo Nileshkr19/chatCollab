@@ -157,7 +157,7 @@ export const uploadAttachmentService = async (
             $set: { hasAttachments: true },
           },
           {
-            new: true,
+            returnDocument: "after",
             session,
           },
         );
@@ -182,7 +182,7 @@ export const uploadAttachmentService = async (
             },
           },
           {
-            new: true,
+            returnDocument: "after",
             session,
           },
         );
@@ -333,7 +333,7 @@ export const deleteAttachmentService = async (
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
         },
       );
@@ -414,7 +414,7 @@ export const deleteMessageAttachmentsService = async (
             },
           },
           {
-            new: true,
+            returnDocument: "after",
             session,
           },
         )

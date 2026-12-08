@@ -68,7 +68,7 @@ export const createChannelService = async (
         Channel.findByIdAndUpdate(
           channel._id,
           { $inc: { memberCount: 1 } },
-          { session, new: true },
+          { session, returnDocument: "after" },
         ),
       ]);
 
@@ -189,7 +189,7 @@ export const updateChannelService = async (
     const channel = await Channel.findOneAndUpdate(
       { _id: channelId, isArchived: false },
       { $set: updateData },
-      { new: true },
+      { returnDocument: "after" },
     ).lean();
 
     if (!channel) {
@@ -215,7 +215,7 @@ export const deleteChannelService = async (channelId, userId) => {
     const channel = await Channel.findOneAndUpdate(
       { _id: channelId },
       { $set: { isRemoved: true, removedBy: userId } },
-      { new: true, session },
+      { returnDocument: "after", session },
     );
 
     if (!channel) {
@@ -249,7 +249,7 @@ export const archiveChannelService = async (channelId, userId) => {
   const channel = await Channel.findOneAndUpdate(
     { _id: channelId, isArchived: false },
     { $set: { isArchived: true } },
-    { new: true },
+    { returnDocument: "after" },
   );
 
   if (!channel) {
@@ -297,7 +297,7 @@ export const unArchiveChannelService = async (channelId, userId) => {
   const channel = await Channel.findOneAndUpdate(
     { _id: channelId, isArchived: true },
     { $set: { isArchived: false } },
-    { new: true },
+    { returnDocument: "after" },
   );
 
   if (!channel) {

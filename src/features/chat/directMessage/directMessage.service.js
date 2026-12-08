@@ -229,7 +229,7 @@ const reopenExistingDM = async (workspaceId, dmKey, userId, targetUserId) => {
           },
           {
             upsert: true,
-            new: true,
+            returnDocument: "after",
             session,
             setDefaultsOnInsert: true,
           },

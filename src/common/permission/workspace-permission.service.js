@@ -311,7 +311,7 @@ export const updateWorkspacePermissionService = async (
       { workspaceId, role },
       { $set: updateData },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     ).lean();
@@ -372,7 +372,7 @@ export const resetWorkspacePermissionsService = async (workspaceId, role) => {
         },
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     ).lean();

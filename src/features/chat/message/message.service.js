@@ -379,7 +379,7 @@ export const deleteMessageService = async (
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
         },
       );
@@ -488,7 +488,7 @@ export const editMessageService = async (
           isEdited: true,
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
 
     if (!updatedMessage) {
@@ -795,7 +795,7 @@ export const pinMessageService = async (channelId, messageId, userId) => {
           pinnedMessages: message._id,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!pinnedChannel) {
@@ -846,7 +846,7 @@ export const unpinMessageService = async (channelId, messageId, userId) => {
           pinnedMessages: message._id,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!unpinnedChannel) {

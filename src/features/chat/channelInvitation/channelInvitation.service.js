@@ -184,7 +184,7 @@ export const acceptChannelInvitation = async (
       },
       {
         upsert: true,
-        new: true,
+        returnDocument: "after",
         session,
         setDefaultsOnInsert: true,
       },
@@ -201,7 +201,7 @@ export const acceptChannelInvitation = async (
         status: "accepted",
         responseAt: new Date(),
       },
-      { new: true, session },
+      { returnDocument: "after", session },
     );
 
     if (!updatedInvitation) {
@@ -268,7 +268,7 @@ export const rejectChannelInvitation = async (
   const updatedInvitation = await ChannelInvitation.findOneAndUpdate(
     { _id: invitationId, workspaceId, channelId, status: "pending" },
     { status: "rejected", responseAt: new Date() },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!updatedInvitation) {
     const error = new Error("Failed to reject invitation, please try again");
@@ -319,7 +319,7 @@ export const revokeChannelInvitation = async (
       status: "revoked",
       responseAt: new Date(),
     },
-    { new: true },
+    { returnDocument: "after" },
   );
 
   if (!updatedInvitation) {
