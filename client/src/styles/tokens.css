@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+
+  /* Core dark-first surfaces (deep charcoal, not pure black) */
+  --bg-canvas: #0b0d12;
+  --bg-sidebar: #080a0f;
+  --bg-surface: #12161f;
+  --bg-surface-elevated: #181d29;
+  --bg-surface-active: #1f2536;
+  --bg-input: #0e1118;
+
+  /* Low-contrast borders */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-focus: #818cf8;
+
+  /* Text hierarchy */
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Indigo / Violet brand accents */
+  --accent-primary: #6366f1;
+  --accent-primary-hover: #5558e6;
+  --accent-secondary: #7c3aed;
+  --accent-soft: rgba(99, 102, 241, 0.14);
+
+  /* Semantic statuses */
+  --status-success: #22c55e;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
+  --status-info: #38bdf8;
+
+  /* Shape & Motion */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --transition-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-base: 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-fast: 0ms;
+    --transition-base: 0ms;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-canvas: #f8fafc;
+  --bg-sidebar: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-surface-active: #e2e8f0;
+  --bg-input: #ffffff;
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --border-focus: #4f46e5;
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+}
