@@ -10,7 +10,10 @@
   "main": "index.js",
   "scripts": {
     "start": "node --loader ./src/path-alias-loader.js src/server.js",
-    "dev": "nodemon --exec \"node --loader ./src/path-alias-loader.js\" src/server.js"
+    "dev": "nodemon --exec \"node --loader ./src/path-alias-loader.js\" src/server.js",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "NODE_ENV=test node --import ./tests/register.js --test \"src/**/*.unit.test.js\" \"tests/**/*.unit.test.js\"",
+    "test:integration": "NODE_ENV=test node --import ./tests/register.js --test --test-concurrency=1 \"src/**/*.integration.test.js\" \"tests/**/*.integration.test.js\""
   },
   "keywords": [],
   "author": "",

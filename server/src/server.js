@@ -5,6 +5,7 @@ import connectMongoDB from "./config/connectMongoDB.js";
 import connectPostgres from "./config/connectPostgres.js";
 import connectRedis from "./config/connectRedis.js";
 import logger from "./utils/logger.js";
+import { validateJwtConfig } from "./utils/jwt.js";
 import mongoose from "mongoose";
 import { prisma } from "./config/connectPostgres.js";
 import { getRedis } from "./config/connectRedis.js";
@@ -45,6 +46,7 @@ const httpServer = http.createServer(app);
 
 const startServer = async () => {
   try {
+    validateJwtConfig();
     const start = performance.now();
 
     await Promise.all([

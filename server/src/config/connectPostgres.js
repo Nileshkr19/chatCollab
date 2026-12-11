@@ -8,15 +8,15 @@ dns.setDefaultResultOrder("ipv4first");
 
 const { Pool } = pkg;
 
-const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  logger.error("DATABASE_URL is not defined in environment variables");
-  process.exit(1);
-}
+export const validatePostgresConfig = () => {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not defined in environment variables");
+  }
+  return process.env.DATABASE_URL;
+};
 
 const pool = new Pool({
-  connectionString,
+  connectionString: process.env.DATABASE_URL,
   ssl: {
     rejectUnauthorized: false,
   },
@@ -24,6 +24,18 @@ const pool = new Pool({
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 15000,
 });
+
+const originalPoolConnect = pool.connect.bind(pool);
+pool.connect = (...args) => {
+  validatePostgresConfig();
+  return originalPoolConnect(...args);
+};
+
+const originalPoolQuery = pool.query.bind(pool);
+pool.query = (...args) => {
+  validatePostgresConfig();
+  return originalPoolQuery(...args);
+};
 
 const adapter = new PrismaPg(pool);
 
@@ -41,13 +53,14 @@ prisma.$on("warn", (warn) => {
 
 const connectPostgres = async () => {
   try {
+    validatePostgresConfig();
     await prisma.$connect();
     // Test the actual connection with a real query
     await prisma.$queryRaw`SELECT 1`;
     logger.info("Connected to PostgreSQL database successfully");
   } catch (err) {
     logger.error("Error connecting to PostgreSQL database", err);
-    process.exit(1);
+    throw err;
   }
 };
 

@@ -1,7 +1,20 @@
 import { Resend } from "resend";
 import logger from "./logger.js";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+let resendClient = null;
+let resendApiKey = null;
+
+const getResendClient = () => {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    throw new Error("RESEND_API_KEY is not set in environment variables");
+  }
+  if (!resendClient || resendApiKey !== apiKey) {
+    resendClient = new Resend(apiKey);
+    resendApiKey = apiKey;
+  }
+  return resendClient;
+};
 
 export const sendForgotPasswordEmail = async (email, resendUrl) => {
   try {
@@ -12,7 +25,7 @@ export const sendForgotPasswordEmail = async (email, resendUrl) => {
       throw new Error("EMAIL_FROM is not set in environment variables");
     }
 
-    await resend.emails.send({
+    await getResendClient().emails.send({
       from: process.env.EMAIL_FROM,
       to: email,
       subject: "Reset your password for ChatCollab",
@@ -42,7 +55,7 @@ export const sendVerificationEmail = async (email, verificationUrl) => {
       throw new Error("EMAIL_FROM is not set in environment variables");
     }
 
-    await resend.emails.send({
+    await getResendClient().emails.send({
       from: process.env.EMAIL_FROM,
       to: email,
       subject: "Verify your email for ChatCollab",
@@ -86,7 +99,7 @@ export const sendNotificationEmail = async ({
     const safeTitle = escapeHtml(title);
     const safeContent = content ? `<p>${escapeHtml(content)}</p>` : "";
 
-    await resend.emails.send({
+    await getResendClient().emails.send({
       from: process.env.EMAIL_FROM,
       to,
       subject: `${title} - ChatCollab`,

@@ -1,16 +1,27 @@
 import { createClient } from "@supabase/supabase-js";
 import logger from "@utils/logger";
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+let supabase = null;
+let supabaseConfigKey = null;
 
-if (!supabaseUrl || !supabaseKey) {
-  throw new Error(
-    "Supabase URL or Service Role Key is not defined in environment variables",
-  );
-}
+const getSupabaseClient = () => {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-const supabase = createClient(supabaseUrl, supabaseKey);
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error(
+      "Supabase URL or Service Role Key is not defined in environment variables",
+    );
+  }
+
+  const nextKey = `${supabaseUrl}::${supabaseKey}`;
+  if (!supabase || supabaseConfigKey !== nextKey) {
+    supabase = createClient(supabaseUrl, supabaseKey);
+    supabaseConfigKey = nextKey;
+  }
+
+  return supabase;
+};
 
 const ATTACHMENTS_BUCKET =
   process.env.SUPABASE_ATTACHMENTS_BUCKET || "attachments";
@@ -46,14 +57,14 @@ export const createStorageProvider = (
 
     ensurePromise = (async () => {
       try {
-        const { data, error } = await supabase.storage.getBucket(bucketName);
+        const { data, error } = await getSupabaseClient().storage.getBucket(bucketName);
 
         if (data && !error) {
           bucketEnsured = true;
           return;
         }
 
-        const { error: createError } = await supabase.storage.createBucket(
+        const { error: createError } = await getSupabaseClient().storage.createBucket(
           bucketName,
           bucketOptions,
         );
@@ -82,7 +93,7 @@ export const createStorageProvider = (
       validateStorageKey(key);
       await ensureBucket();
 
-      const { data, error } = await supabase.storage
+      const { data, error } = await getSupabaseClient().storage
         .from(bucketName)
         .upload(key, file, {
           contentType: mimeType,
@@ -109,7 +120,7 @@ export const createStorageProvider = (
     getPublicUrl(key) {
       validateStorageKey(key);
 
-      const { data } = supabase.storage.from(bucketName).getPublicUrl(key);
+      const { data } = getSupabaseClient().storage.from(bucketName).getPublicUrl(key);
 
       if (!data?.publicUrl) {
         throw new Error("Failed to generate file public URL");
@@ -134,7 +145,7 @@ export const createStorageProvider = (
       for (let i = 0; i < uniqueKeys.length; i += DELETE_CHUNK_SIZE) {
         const chunk = uniqueKeys.slice(i, i + DELETE_CHUNK_SIZE);
 
-        const { error } = await supabase.storage.from(bucketName).remove(chunk);
+        const { error } = await getSupabaseClient().storage.from(bucketName).remove(chunk);
 
         if (error) {
           logger.error(
